@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#78b3a8"/><stop offset="1" stop-color="#477f75"/></linearGradient>
+    <linearGradient id="steel" x1="0" y1="-7" x2="0" y2="7" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#d3dcdf"/><stop offset=".8" stop-color="#8d9ba0"/><stop offset="1" stop-color="#c4ced1"/></linearGradient>
+    <radialGradient id="ball" cx=".36" cy=".32" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#dbe3e6"/><stop offset=".8" stop-color="#6e7e84"/><stop offset="1" stop-color="#48565b"/></radialGradient>
+    <clipPath id="tile"><rect width="64" height="64"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#wall)"/>
+    <g fill="#173a36"><circle cx="8" cy="8" r="2.3"/><circle cx="24" cy="8" r="2.3"/><circle cx="40" cy="8" r="2.3"/><circle cx="56" cy="8" r="2.3"/><circle cx="8" cy="24" r="2.3"/><circle cx="24" cy="24" r="2.3"/><circle cx="40" cy="24" r="2.3"/><circle cx="56" cy="24" r="2.3"/><circle cx="8" cy="40" r="2.3"/><circle cx="24" cy="40" r="2.3"/><circle cx="40" cy="40" r="2.3"/><circle cx="56" cy="40" r="2.3"/><circle cx="8" cy="56" r="2.3"/><circle cx="24" cy="56" r="2.3"/><circle cx="40" cy="56" r="2.3"/><circle cx="56" cy="56" r="2.3"/></g>
+    <g id="art" transform="translate(31 31.5) scale(.74) translate(-32 -30.5)">
+      <path d="M21 9v4M21 17v3" stroke="#fbeccb" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+      <g transform="translate(13 32) rotate(26)">
+        <g fill="#0c2623" opacity=".35" transform="translate(3 2.4)"><circle r="7.6"/><rect x="4" y="-4" width="30" height="8"/><circle cx="38" r="8.4"/></g>
+        <path d="M5 -4.2 31 -3.8 31 3.8 5 4.2z" fill="url(#steel)" stroke="#2c3a3d" stroke-width="1.1"/>
+        <path fill-rule="evenodd" d="M-7.8 0a7.8 7.8 0 1 0 15.6 0a7.8 7.8 0 1 0-15.6 0zM-3.7 0a3.7 3.7 0 1 1 7.4 0a3.7 3.7 0 1 1-7.4 0z" fill="url(#steel)" stroke="#2c3a3d" stroke-width="1.1"/>
+        <path d="M47 -4 38.5 -4C36.4 -1.5 36.4 1.5 38.5 4L47 4 45 8.2C38 11.4 32 8.6 29.6 3.6L29.6 -3.6C32 -8.6 38 -11.4 45 -8.2z" fill="url(#steel)" stroke="#2c3a3d" stroke-width="1.1" stroke-linejoin="round"/>
+        <rect x="-1.2" y="-3" width="2.4" height="5" rx="1.2" fill="#e0b955"/>
+      </g>
+      <circle cx="29.5" cy="25.4" r="7.2" fill="url(#ball)" stroke="#223033" stroke-width="1.1"/>
+    </g>
+  </g>
+</svg>

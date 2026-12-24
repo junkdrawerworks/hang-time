@@ -1,0 +1,12 @@
+{
+  "name": "hang-time",
+  "private": true,
+  "type": "module",
+  "description": "Hang tools on a peg board to steer a ball bearing into a coffee can.",
+  "scripts": {
+    "test": "node --test test/unit.test.mjs && node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "upng-js": "^2.1.0"
+  }
+}

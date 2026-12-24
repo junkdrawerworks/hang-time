@@ -1,0 +1,82 @@
+// Every noise in the shop, made on the spot: no sound files.
+let ac = null, out = null, on = true, hiss = null, roll = null, last = new Map();
+
+const noise = () => {
+  const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = ac.createBufferSource(); s.buffer = b; s.loop = true; s.start();
+  return s;
+};
+// Browsers only allow sound after a tap, so this is called from one.
+export function wake() {
+  if (!on) return;
+  if (!ac) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try { ac = new AC(); } catch { return; }
+    const squash = ac.createDynamicsCompressor(); squash.threshold.value = -16; squash.ratio.value = 5;
+    out = ac.createGain(); out.gain.value = 0.8; out.connect(squash).connect(ac.destination);
+    const bed = (freq, q) => { const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; noise().connect(f).connect(g).connect(out); return { f, g }; };
+    hiss = bed(2300, 0.5); roll = bed(500, 1.6);
+  }
+  if (ac.state === 'suspended') ac.resume().catch(() => {});
+}
+export const setSound = v => { on = v; if (!v) quiet(); };
+export function quiet() { if (ac) for (const b of [hiss, roll]) b.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); }
+
+function tone(freq, vol, len, { type = 'sine', to = 0, wob = 0, at = 0 } = {}) {
+  const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + len);
+  if (wob) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 6; lg.gain.value = wob; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + len); }
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.02);
+}
+// A struck bar rings at 1, 2.76 and 5.4 times its note, the high ones dying first. That's what makes it sound like metal.
+const bar = (f, v, len, at = 0) => { tone(f, v, len, { at }); tone(f * 2.76, v * 0.4, len * 0.45, { at }); tone(f * 5.4, v * 0.2, len * 0.2, { at }); };
+const tick = (v, freq = 1800, len = 0.03) => {
+  const t = ac.currentTime, s = ac.createBufferSource(), n = Math.ceil(ac.sampleRate * len), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), f = ac.createBiquadFilter(), g = ac.createGain();
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.9; g.gain.value = v; s.connect(f).connect(g).connect(out); s.start(t);
+};
+// Short wrenches ring high. Five sizes, five notes that can't clash.
+export const NOTES = [783.99, 659.26, 587.33, 523.25, 440];
+
+const HIT = {
+  steel: (v, t) => { bar(NOTES[t?.s ?? 1], v * 0.34, 0.9); tick(v * 0.25, 4200, 0.012); },
+  blade: v => { tone(620 + v * 160, v * 0.2, 1.1, { wob: 14, to: 560 }); tone(1730, v * 0.06, 0.5, { wob: 22 }); tick(v * 0.3, 3000, 0.02); },
+  teeth: v => tick(v * 0.5, 2600, 0.03),
+  wood: v => { tone(210, v * 0.4, 0.09, { to: 150 }); tick(v * 0.3, 900); },
+  pine: v => { tone(150, v * 0.5, 0.11, { to: 95 }); tick(v * 0.35, 600, 0.04); },
+  tape: v => { tick(0.5, 1500, 0.02); tone(170, 0.3, 0.32, { type: 'triangle', to: 330, wob: 60 }); tone(520, 0.08, 0.2, { type: 'square', to: 260 }); },
+  tin: v => { bar(930, v * 0.16, 0.22); tick(v * 0.3, 2600, 0.02); },
+  pipe: v => { tone(300, v * 0.34, 0.12, { to: 230 }); tick(v * 0.2, 1100); },
+  iron: v => { bar(270, v * 0.4, 0.25); tick(v * 0.4, 1900, 0.02); },
+  plastic: v => { tone(260, v * 0.3, 0.07, { to: 180 }); tick(v * 0.4, 1300, 0.03); },
+  head: v => { bar(390, v * 0.4, 0.5); tick(v * 0.4, 2400, 0.02); },
+  plate: v => { bar(1180, v * 0.12, 0.35); bar(1570, v * 0.08, 0.25, 0.03); tick(v * 0.3, 3200, 0.03); },
+  can: v => { bar(700, v * 0.2, 0.3); tick(v * 0.3, 2200, 0.02); },
+};
+export function hit(surface, speed, tool) {
+  if (!on || !ac || speed < 1.2) return;
+  const now = ac.currentTime;
+  if (now - (last.get(surface) ?? -1) < 0.045) return;
+  last.set(surface, now);
+  HIT[surface]?.(Math.min(1, 0.18 + speed / 17), tool);
+}
+export function washer(n) { if (on && ac) { bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); } }
+export function landed(all) { // into the can, rattling round
+  if (!on || !ac) return;
+  [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.3 * 0.72 ** i, 0.3, at));
+  (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.17, 0.9, 0.42 + i * 0.1));
+}
+export const thunk = () => { if (on && ac) { tone(190, 0.25, 0.07, { to: 130 }); tick(0.25, 1500, 0.02); } };
+export const nope = () => { if (on && ac) tone(140, 0.2, 0.12, { type: 'triangle', to: 100 }); };
+// The steady noises: a ball rolling, a saw's teeth, a heat gun running.
+export function bed(rolling, surface, blowing) {
+  if (!on || !ac) return;
+  const t = ac.currentTime, rough = surface === 'teeth';
+  roll.f.frequency.setTargetAtTime((rough ? 1500 : surface === 'pipe' ? 330 : surface === 'pine' || surface === 'wood' ? 240 : 900) + rolling * 60, t, 0.02);
+  roll.g.gain.setTargetAtTime(rolling ? Math.min(0.32, rolling * (rough ? 0.055 : 0.018)) : 0, t, 0.02);
+  hiss.g.gain.setTargetAtTime(blowing === 2 ? 0.13 : blowing ? 0.035 : 0, t, 0.05);
+}

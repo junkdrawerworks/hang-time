@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hang Time</title>
+  <meta name="description" content="Hang tools on a garage peg board to steer a ball bearing into a coffee can. Eighty boards, a new one every day, and a wall of tuned wrenches to play with.">
+  <meta property="og:title" content="Hang Time">
+  <meta property="og:description" content="Hang tools on a peg board to steer a ball bearing into a coffee can.">
+  <meta property="og:image" content="https://hang-time.junkdrawer.works/og.png">
+  <meta property="og:url" content="https://hang-time.junkdrawer.works/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#8e2219">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="preload" href="fonts/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/barlow-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <noscript><p class="nojs">Hang Time needs JavaScript to drop the ball.</p></noscript>
+  <div id="app">
+    <header>
+      <button id="menu" class="tag" type="button" aria-haspopup="dialog"><span id="where">Board 1</span><small>all boards</small></button>
+      <div id="got" aria-live="off"></div>
+      <div class="tools-right">
+        <button id="hint" class="round" type="button" aria-label="Show an outline" title="Show an outline (H)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-dasharray="3.4 2.63" stroke-linecap="butt"/><path d="M9.3 9.6a2.75 2.75 0 1 1 4.1 2.4c-.95.55-1.4 1-1.4 2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="17" r="1.35" fill="currentColor"/></svg>
+        </button>
+        <button id="sound" class="round" type="button" aria-pressed="true" aria-label="Sound" title="Sound (M)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5z" fill="currentColor"/><path class="waves" d="M15 9a4.2 4.2 0 0 1 0 6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path class="mute" d="M15.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="stage"><canvas id="wall" tabindex="0" aria-label="The peg board. Drag tools onto it from the drawer."></canvas></main>
+
+    <section id="chest" aria-label="Tool drawer">
+      <div id="strip">
+        <p id="say" role="status" aria-live="polite"></p>
+        <div id="grip" hidden>
+          <button type="button" data-do="back" aria-label="Swing it anticlockwise" title="Swing (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.6 10a7.5 7.5 0 1 1-.6 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" data-do="on" aria-label="Swing it clockwise" title="Swing (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v5h-5M18.4 10a7.5 7.5 0 1 0 .6 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" data-do="flip" title="Flip (F)">Flip</button>
+          <button type="button" data-do="down" title="Take down (Delete)">Take down</button>
+        </div>
+        <div id="loose" hidden>
+          <button type="button" id="drip" aria-pressed="false">Keep dropping</button>
+          <label class="beat"><span class="sr">Seconds between balls</span><input id="beat" type="range" min="0.4" max="2.4" step="0.1" value="1.6"></label>
+          <button type="button" id="share">Share</button>
+          <button type="button" id="clear">Clear</button>
+        </div>
+      </div>
+      <div id="tray">
+        <div id="drawer"></div>
+        <button id="drop" type="button">Drop</button>
+      </div>
+      <div id="result" hidden></div>
+    </section>
+  </div>
+  <div id="sheet" hidden role="dialog" aria-modal="true" aria-label="Boards"><div id="page"></div></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

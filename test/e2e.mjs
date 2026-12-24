@@ -1,0 +1,281 @@
+// Uses the app in Chromium through the real page:  node test/e2e.mjs  (needs Playwright)
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join, dirname, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const require = createRequire(import.meta.url);
+let pw;
+try { pw = require('playwright'); } catch { pw = require(join(execSync('npm root -g').toString().trim(), 'playwright')); }
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+// The server answers the way GitHub Pages does: a browser may keep each file for ten minutes, and asks again by its
+// ETag. `net` is the connection: 'up', 'down' (the server drops every connection), 'stalled' (a train, a captive
+// wifi: it takes each request and holds on to it), 'files stalled' (it answers for a page, then holds on to the files
+// the page loads) or 'scripts stalled' (it holds on to the scripts only). With `release` set it serves the next
+// release (see the end); with `release` 'files', a next release that changes the css and js but not index.html.
+let net = 'up', release = false;
+const held = [];
+let lastAsked = 0;
+const server = createServer((req, res) => {
+  lastAsked = Date.now();
+  const path = new URL(req.url, 'http://x').pathname;
+  if (net === 'down') { req.socket.destroy(); return; }
+  if (net === 'stalled' || (net === 'files stalled' && !/(\/|\.html)$/.test(path)) || (net === 'scripts stalled' && path.endsWith('.js'))) {
+    held.push([req, res]);
+    return;
+  }
+  serve(req, res);
+}).listen(0);
+async function serve(req, res) {
+  let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (path.endsWith('/')) path += 'index.html';
+  let body;
+  try { body = await readFile(join(root, path)); } catch { res.writeHead(404); res.end(); return; }
+  if (release && path === '/sw.js') body = Buffer.from(String(body).replace(/const FILES = '[0-9a-f]*'/, "const FILES = 'next'"));
+  else if (release && /\.(css|js)$/.test(path)) body = Buffer.concat([body, Buffer.from('\n/* the next release */\n')]);
+  if (release === true && path === '/index.html') body = Buffer.concat([body, Buffer.from('<!-- the next release -->\n')]);
+  const etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
+  const head = { etag, 'cache-control': 'max-age=600', 'content-type': TYPES[extname(path)] || 'text/html' };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, head); res.end(); return; }
+  res.writeHead(200, head);
+  res.end(body);
+}
+const base = `http://localhost:${server.address().port}/`;
+// The connection comes back: the held requests are answered (as things are now, before `release` next changes).
+// It also waits until the page has stopped asking, so nothing it had queued up lands in the next check.
+const unstall = async () => {
+  net = 'up';
+  await Promise.all(held.splice(0).map(([req, res]) => serve(req, res)));
+  for (const end = Date.now() + 10000; Date.now() - lastAsked < 500 && Date.now() < end;) await new Promise(r => setTimeout(r, 100));
+};
+// Waits for ok() to come true, for up to ms, or fails saying what didn't happen.
+const until = async (ok, ms, what) => {
+  for (const end = Date.now() + ms; !(await ok());) { assert.ok(Date.now() < end, what); await new Promise(r => setTimeout(r, 100)); }
+};
+
+const browser = await pw.chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
+const page = await ctx.newPage();
+const problems = [];
+page.on('pageerror', e => problems.push(e.message));
+page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
+page.on('requestfailed', r => problems.push('failed: ' + r.url()));
+page.on('request', r => { if (!r.url().startsWith(base)) problems.push('left the site: ' + r.url()); });
+
+await page.goto(base);
+await page.evaluate(() => document.fonts.ready);
+
+// ---- Playing it, with a finger ----
+const cdp = await ctx.newCDPSession(page);
+const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+const at = (x, y) => page.evaluate(([x, y]) => { const b = document.getElementById('wall').getBoundingClientRect(), k = b.width / 12.84; return [b.left + (x + 0.42) * k, b.top + (y + 1.3) * k]; }, [x, y]);
+const state = () => page.evaluate(() => { const s = hangTime.state; return { mode: s.mode, id: s.id, phase: s.phase, up: s.up.map(t => ({ ...t })), sel: s.sel?.k ?? null, bag: [...s.board.bag], sol: s.board.sol.map(t => ({ ...t })), say: document.getElementById('say').textContent, got: s.save.got }; });
+const middle = async sel => { const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+async function swipe(from, to, steps = 8) {
+  await touch('touchStart', ...from);
+  for (let i = 1; i <= steps; i++) await touch('touchMove', from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps);
+  await page.waitForTimeout(120); // let go at rest, as a hand does: Chromium reads a sudden stop as a flick, and eats the next tap
+  await touch('touchMove', to[0], to[1] + 1);
+  await touch('touchEnd');
+  await page.waitForTimeout(60);
+}
+const landed = () => page.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 });
+
+// Board 1: drag the wrench from the drawer onto its outline, drop, and it's in.
+let s = await state();
+assert.deepEqual([s.mode, s.id, s.up.length], ['board', '1', 0]);
+const want = s.sol[0];
+// A finger holds a tool from the drawer by its middle, and a little below it. A wrench's middle is 1.5 along from its hook.
+
+await swipe(await middle('#drawer button'), await at(want.c + 2, want.row + 3));
+s = await state();
+assert.equal(s.up.length, 1, 'the wrench is on the wall');
+assert.equal(s.sel, 'wrench', 'and selected');
+assert.ok(Math.abs(s.up[0].c - want.c) <= 2 && Math.abs(s.up[0].row - want.row) <= 2, `near where it was let go: ${JSON.stringify(s.up)}`);
+assert.equal(await page.locator('#drawer button.out').count(), 1, 'the drawer is empty');
+// Drag it the rest of the way, then swing it with the buttons to match.
+if (s.up[0].c !== want.c || s.up[0].row !== want.row) {
+  const grab = await at(s.up[0].c + 0.5, s.up[0].row + 0.5);
+  await swipe(grab, await at(want.c + 0.5, want.row + 0.5));
+}
+for (let i = 0; i < 24 && (await state()).up[0].r !== want.r; i++) await page.tap('[data-do="on"]');
+s = await state();
+assert.deepEqual([s.up[0].c, s.up[0].row, s.up[0].r], [want.c, want.row, want.r], 'on its outline');
+await page.tap('#drop');
+assert.equal((await state()).phase, 'run');
+await landed();
+s = await state();
+assert.equal(s.phase, 'won');
+assert.equal(s.got[1], 7, 'with all three washers');
+assert.match(await page.locator('#result').innerText(), /In the can, washers and all/);
+await page.tap('#result .big');
+s = await state();
+assert.deepEqual([s.id, s.phase], ['2', 'hang']);
+
+// Nothing hung: it lands on the bench, and says so, with a chalk line left behind.
+await page.tap('#drop');
+await landed();
+s = await state();
+assert.equal(s.phase, 'hang');
+assert.ok(s.say.length > 10, 'it says what happened');
+assert.ok(await page.evaluate(() => hangTime.state.chalk.length > 20), 'the chalk line is there');
+
+// Tap a tool on the wall to select it, and again to swing it one hole on; drag it back to the drawer to take it down.
+await page.evaluate(() => hangTime.hang([{ ...hangTime.state.board.sol[0], c: 4, row: 6, r: 1, f: 0 }]));
+const on = await at(6, 7);
+await touch('touchStart', ...on); await touch('touchEnd'); await page.waitForTimeout(60);
+assert.equal((await state()).up[0].r, 1); assert.ok((await state()).sel);
+await touch('touchStart', ...on); await touch('touchEnd'); await page.waitForTimeout(60);
+assert.equal((await state()).up[0].r, 2, 'a second tap swings it');
+await swipe(on, await middle('#drawer'));
+assert.equal((await state()).up.length, 0, 'dragged back to the drawer');
+
+// The keyboard can do all of it.
+await page.focus('#drawer button'); await page.keyboard.press('Enter');
+s = await state(); assert.equal(s.up.length, 1, 'Enter hangs a tool');
+await page.focus('#wall'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('r');
+const k = await state(); assert.equal(k.up[0].c, s.up[0].c + 1); assert.notEqual(k.up[0].r, s.up[0].r);
+await page.keyboard.press('Delete'); assert.equal((await state()).up.length, 0);
+
+// The outline button paints one tool's place at a time.
+const lines = await page.evaluate(() => hangTime.state.save.lines[2] ?? 0);
+await page.tap('#hint');
+assert.equal(await page.evaluate(() => hangTime.state.save.lines[2]), lines + 1);
+
+// What's hanging is still there after a reload.
+await page.evaluate(() => hangTime.hang([{ ...hangTime.state.board.sol[0], c: 4, row: 6, r: 1, f: 0 }]));
+await page.reload(); await page.waitForFunction(() => window.hangTime);
+s = await state(); assert.deepEqual([s.id, s.up.length, s.up[0].c], ['2', 1, 4]);
+
+// Every kind of tool can be dragged out onto the wall in Free hang, and balls keep coming.
+await page.evaluate(() => { hangTime.openFree(); hangTime.hang([]); });
+for (const kind of ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer']) {
+  await page.evaluate(k => { hangTime.hang([]); document.querySelector(`#drawer [data-k="${k}"]`).scrollIntoView({ inline: 'center', block: 'nearest' }); }, kind);
+  await page.waitForTimeout(80);
+  await swipe(await middle(`#drawer [data-k="${kind}"]`), await at(5.5, 9));
+  assert.deepEqual((await state()).up.map(t => t.k), [kind], `${kind} out of the drawer`);
+}
+await page.evaluate(() => { hangTime.state.sel = null; hangTime.openFree('3.5|9,16.2|||w35d00,w65404|'); });
+await page.evaluate(() => { document.getElementById('beat').value = 0.4; });
+await page.tap('#drip'); await page.waitForTimeout(1500);
+assert.ok(await page.evaluate(() => hangTime.state.balls.length) >= 2, 'several balls at once');
+await page.tap('#drip');
+
+// The list of boards: opens, closes with Back, and stays put when a drag slips off the edge of the screen.
+await page.evaluate(() => hangTime.openBoard(2));
+await page.tap('#menu'); assert.equal(await page.isVisible('#sheet'), true);
+assert.equal(await page.evaluate(() => document.getElementById('sheet').scrollWidth <= innerWidth), true, 'the list scrolls sideways');
+await page.goBack(); assert.equal(await page.isVisible('#sheet'), false, 'Back closes the list');
+await page.tap('#menu'); await page.tap('.close'); await page.waitForTimeout(100); assert.equal(await page.isVisible('#sheet'), false);
+assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'none');
+assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('wall')).touchAction), 'none');
+assert.ok(await page.evaluate(() => { const b = document.getElementById('wall').getBoundingClientRect(); return b.left >= 23.5 && innerWidth - b.right >= 23.5; }), 'room for a thumb at the edges');
+await touch('touchStart', ...on); await touch('touchCancel'); await page.goBack().catch(() => {}); await page.waitForTimeout(150);
+assert.equal(page.url(), base, 'a slip off the edge stays on the wall');
+
+// Today's wall is the same one all day, and a link opens somebody's free hang.
+await page.evaluate(() => hangTime.openDay());
+s = await state(); assert.equal(s.mode, 'day'); assert.match(s.id, /^\d{4}-\d\d-\d\d$/);
+await page.evaluate(() => hangTime.hang(hangTime.state.board.sol)); await page.tap('#drop'); await landed();
+assert.equal((await state()).phase, 'won'); assert.match(await page.locator('#result').innerText(), /Share/);
+await page.goto('about:blank'); await page.goto(base + '#w=' + encodeURIComponent('5.5|2,16.2|||t4720,m8300|')); await page.waitForFunction(() => window.hangTime);
+s = await state(); assert.deepEqual([s.mode, s.up.map(t => t.k)], ['free', ['tape', 'magnet']]);
+await page.goto('about:blank'); await page.goto(base + '#w=%E0%A4%A'); await page.waitForFunction(() => window.hangTime); // a broken one
+assert.equal((await state()).mode, 'free');
+
+// It can be installed.
+assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter(e => e.errorId !== 'in-incognito'), []);
+await page.goto(base); await page.evaluate(() => hangTime.openBoard(1));
+
+// Fits a phone: nothing scrolls sideways.
+assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page scrolls sideways on a phone');
+
+// Works offline once it has been opened. The server goes down as well as the browser: in some Chromium builds the
+// browser's offline switch alone doesn't stop the service worker's own requests, and this passed with no copy at all.
+await page.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 10000 });
+const title = await page.title();
+// The page opened from a link with a query string (a shared link's ?fbclid=…) is kept in the copy under its plain
+// address: see the release below.
+await page.goto(base + '?x=1');
+await page.goto(base);
+net = 'down';
+await ctx.setOffline(true);
+await page.reload();
+assert.equal(await page.title(), title, 'the page did not open offline');
+await ctx.setOffline(false);
+
+// On a connection that's up but not answering, it opens from the copy too, after the worker's few seconds' wait for
+// the network: the page and every file it loads (were any of them left waiting on the network, it wouldn't open).
+net = 'stalled';
+const t0 = Date.now();
+await page.reload({ timeout: 10000 }).catch(() => {});
+const took = Date.now() - t0;
+assert.ok(took < 8000, `the page took ${took} ms to open on a stalled connection`);
+assert.equal(await page.title(), title, 'the page did not open on a stalled connection');
+await unstall();
+
+// On a connection that answers for the page but then holds on to the files it loads, it opens too: after the same
+// wait, a file the copy has comes from it, and the rest of that page's files come from it straight away.
+net = 'files stalled';
+const t1 = Date.now();
+await page.reload({ timeout: 10000 }).catch(() => {});
+const took1 = Date.now() - t1;
+assert.ok(took1 < 7000 && await page.evaluate(() => document.readyState) === 'complete', `the page took ${took1} ms to open when the files it loads stalled`);
+await unstall();
+
+// But never as a mix of two releases: a page the network has started sending newer files than the copy's (here the
+// next release's css, the page itself unchanged), or a page newer than the copy's, waits on for the network.
+const waitsForNetwork = async what => {
+  await page.reload({ timeout: 5500 }).catch(() => {});
+  assert.notEqual(await page.evaluate(() => document.readyState), 'complete', what);
+};
+release = 'files';
+net = 'scripts stalled';
+await waitsForNetwork("the copy's scripts opened a page beside the next release's css");
+release = false;
+await unstall();
+await page.waitForFunction(() => document.readyState === 'complete');
+release = true;
+net = 'files stalled';
+await waitsForNetwork("the copy's files opened the next release's page");
+await unstall();
+await page.waitForFunction(() => document.readyState === 'complete');
+
+// A new release: every file in the new copy comes from the server, though the browser still has its own copies of
+// the old ones for ten minutes. (The next release changes index.html, and so FILES in sw.js, as a real one does.)
+release = true;
+await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+await until(() => page.evaluate(async () => !!(await (await caches.match('index.html'))?.text())?.includes('<!-- the next release -->')),
+  10000, "the new release's offline copy kept the old index.html");
+// With the network down, the page opens from the new release's copy, not from an old page kept under ?x=1 (which
+// would run the old index.html with the new release's files).
+net = 'down';
+await ctx.setOffline(true);
+await page.reload();
+assert.equal(await page.evaluate(() => [...document.childNodes].some(n => n.nodeType === Node.COMMENT_NODE && n.data.includes('the next release'))), true,
+  'offline after a release, the page opened from an old copy kept under its query string');
+assert.deepEqual(await page.evaluate(async () => (await (await caches.open((await caches.keys())[0])).keys()).map(r => r.url).filter(u => u.includes('?'))), [],
+  'the copy kept a page under its query string');
+await ctx.setOffline(false);
+net = 'up';
+release = false;
+
+assert.deepEqual(problems.filter(p => !p.startsWith('failed:')), [], 'problems while using it');
+await browser.close();
+server.close();
+
+// sw.js changes whenever a file it keeps does, so a release replaces the whole offline copy at once: FILES in sw.js is
+// a fingerprint of every file in SHELL (sha1 of each, in the list's order, an address like './' read as its
+// index.html; the first 8 hex of the sha1 of those).
+const sw = await readFile(join(root, 'sw.js'), 'utf8');
+const shell = [...sw.match(/SHELL = \[([^\]]*)\]/)[1].replace(/\/\/.*/g, '').matchAll(/'([^']*)'/g)].map(m => m[1]);
+const all = createHash('sha1');
+for (const f of shell) all.update(createHash('sha1').update(await readFile(join(root, f.endsWith('/') ? f + 'index.html' : f))).digest());
+const files = all.digest('hex').slice(0, 8);
+assert.equal(sw.match(/const FILES = '([0-9a-f]*)'/)?.[1], files, `a file sw.js keeps for offline has changed: set FILES in sw.js to '${files}'`);
+console.log('all good');

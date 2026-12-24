@@ -1,0 +1,637 @@
+import { World, RING, TOOLS, COLS, ROWS, W, BENCH, CAN, DT, START_Y, misfit, away, heading } from './sim.js';
+import { Painter, icon, VIEW, MIDDLE } from './draw.js';
+import { pack, unpack, packTool, unpackTool } from './code.js';
+import { BOARDS, CHAPTERS } from './boards.js';
+import { DAILY, DAY_ONE } from './daily.js';
+import { guardEdges } from './edge-guard.js';
+import * as snd from './sound.js';
+
+const $ = id => document.getElementById(id);
+const SITE = 'https://hang-time.junkdrawer.works/';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const wideLayout = matchMedia('(min-width: 620px) and (min-aspect-ratio: 11/10)');
+
+const NAME = { wrench: 'Wrench', saw: 'Handsaw', funnel: 'Funnel', elbow: 'Elbow', tape: 'Tape', magnet: 'Magnet', gun: 'Heat gun', hammer: 'Hammer' };
+const THE = { wrench: 'the wrench', saw: 'the handsaw', funnel: 'the funnel', elbow: 'the pipe elbow', tape: 'the tape measure', magnet: 'the magnet', gun: 'the heat gun', hammer: 'the hammer', plate: 'the license plate', shelf: 'the shelf' };
+const DOES = {
+  wrench: 'A short ramp. The ball bounces and rolls off the low end.',
+  saw: 'A long slide. The back is slick and the teeth slow the ball down. Flip it to choose.',
+  funnel: 'Catches wide and lets the ball go straight down the middle.',
+  elbow: 'Turns a fall into a shot sideways, or a sideways shot into a fall.',
+  tape: 'There’s a spring in it. Whatever hits it leaves faster.',
+  magnet: 'The ball is steel, so this bends its path. Too close and it keeps the ball.',
+  gun: 'Blows the ball the way it’s pointing.',
+  hammer: 'Hangs on one hook. It lets go when the ball does and swings from wherever you set it.',
+};
+const WONT = { off: 'It has to hang inside the frame.', hook: 'There’s no peg hole there for its second hook.', can: 'The can’s in the way.', tool: 'Something’s already hanging there.' };
+const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+
+// ---- What's kept -----------------------------------------------------------------------------------------------
+// got: board → which washers, on its best run (bits). up: board → what's hanging. lines: board → outlines shown.
+const KEY = 'hang-time.v1';
+let save = { at: 1, got: {}, up: {}, lines: { 1: 1 }, drops: {}, met: {}, day: {}, sound: true, free: '' };
+try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* nothing kept, or not allowed to look */ }
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private window: play on */ } };
+const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
+
+// ---- What's going on -------------------------------------------------------------------------------------------
+let mode = 'board';       // 'board', 'day' or 'free'
+let id = '1';             // which board, or which day, for the save
+let board = null;
+let up = [];              // the person's tools on the wall
+let sel = null;           // the one that's selected
+let drag = null;
+let phase = 'hang';       // 'hang', 'run', 'won'
+let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, acc = 0, rim = false;
+let jig = new Map(), canJig = 0, canV = 0, flying = [], rolled = 0, rolledOn = '';
+let dripping = false, nextDrip = 0, lastGot = 0;
+let lastTurn = {};        // each tool comes out of the drawer the way it last hung
+
+const cv = $('wall'), painter = new Painter(cv);
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dayNo = key => Math.round((Date.parse(key + 'T00:00Z') - Date.parse(DAY_ONE + 'T00:00Z')) / 864e5);
+const dayName = (key, long) => new Date(key + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
+const chapterOf = n => CHAPTERS.find(c => n >= c.from && n <= c.to);
+const furthest = () => Math.max(0, ...Object.keys(save.got).filter(k => /^\d+$/.test(k)).map(Number));
+const isOpen = n => n <= furthest() + 3 || CHAPTERS.some(c => c.from === n);
+
+function say(text) { $('say').textContent = text; }
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function openBoard(n) {
+  mode = 'board'; id = String(Math.min(BOARDS.length, Math.max(1, n))); save.at = +id;
+  start(unpack(BOARDS[+id - 1]));
+  $('where').textContent = `Board ${id}`;
+  greet();
+}
+function openDay() {
+  mode = 'day'; id = today(); save.at = 'day';
+  start(unpack(DAILY[Math.max(0, dayNo(id)) % DAILY.length]));
+  $('where').textContent = dayName(id);
+  greet();
+}
+function openFree(code) {
+  mode = 'free'; id = 'free'; save.at = 'free';
+  const b = unpack(code || save.free || FIRST_WALL) ?? unpack(FIRST_WALL);
+  board = { ...b, can: b.can ?? { x: 10, y: BENCH }, fixed: [], bag: [], sol: [], washers: [] };
+  reset();
+  up = [];
+  for (const t of b.sol) if (!misfit(t, up, board.can)) up.push(t);
+  $('where').textContent = 'Free hang';
+  dress();
+  say('');
+}
+// Seven wrenches that ring in time: a ball every 1.6 seconds plays a round.
+const FIRST_WALL = '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|'; // found by tools/tune.mjs
+
+function start(b) {
+  board = b;
+  reset();
+  up = [];
+  const bag = [...b.bag];
+  for (const t of (save.up[id] ?? '').split(',').map(unpackTool)) {
+    if (t && bag.includes(t.k) && !misfit(t, [...b.fixed, ...up], b.can)) { up.push(t); bag.splice(bag.indexOf(t.k), 1); }
+  }
+  dress();
+}
+function reset() {
+  sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
+  dripping = false; $('drip').setAttribute('aria-pressed', 'false');
+  $('result').hidden = true;
+  snd.quiet();
+}
+function remember() {
+  if (mode === 'free') save.free = pack({ drop: board.drop, can: board.can, sol: up });
+  else save.up[id] = up.map(packTool).join();
+  keep();
+}
+
+function greet() {
+  const fresh = board.bag.find(k => !save.met[k]);
+  if (mode === 'board' && id === '1' && !save.got[1]) say('Drag the wrench up onto its outline, then tap Drop.');
+  else if (fresh) say(DOES[fresh]);
+  else if (id === '2') say('The brass washers are extras. Pick them up on the way down.');
+  else if (id === '3') say('Stuck? The dashed button up top paints an outline where a tool goes.');
+  else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
+  else say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang${board.fixed.some(t => t.k !== 'shelf') ? '. The taped ones stay put.' : '.'}`);
+  for (const k of board.bag) save.met[k] = 1;
+  keep();
+}
+
+// ---- The chest: drawer, buttons, words --------------------------------------------------------------------------
+
+const left = k => board.bag.filter(x => x === k).length - up.filter(t => t.k === k).length;
+let shelfOf = '';
+function dress() { // everything outside the canvas
+  const items = mode === 'free' ? [...[0, 1, 2, 3, 4].map(s => ({ k: 'wrench', s })), ...Object.keys(NAME).slice(1).map(k => ({ k }))] : [...new Set(board.bag)].map(k => ({ k }));
+  const want = mode + items.map(i => i.k + (i.s ?? '')).join();
+  const drawer = $('drawer');
+  if (want !== shelfOf) {
+    shelfOf = want;
+    drawer.replaceChildren(...items.map(i => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.k = i.k; if (i.s !== undefined) b.dataset.s = i.s;
+      const pic = icon(i, 56, 46); pic.setAttribute('aria-hidden', 'true');
+      const name = document.createElement('span'); name.textContent = i.s !== undefined ? ['10 mm', '13 mm', '15 mm', '17 mm', '19 mm'][i.s] : NAME[i.k];
+      b.append(pic, name);
+      return b;
+    }));
+    drawer.scrollLeft = 0;
+  }
+  for (const b of drawer.children) {
+    const n = mode === 'free' ? 1 : left(b.dataset.k), name = NAME[b.dataset.k];
+    b.classList.toggle('out', n < 1);
+    b.querySelector('i')?.remove();
+    if (n > 1) { const i = document.createElement('i'); i.textContent = n; b.append(i); }
+    b.setAttribute('aria-label', mode === 'free' ? `Hang a ${b.dataset.s !== undefined ? b.lastChild.textContent + ' ' : ''}${name.toLowerCase()}` : n < 1 ? `${name}: on the wall` : `Hang the ${name.toLowerCase()}, ${n} left`);
+  }
+  requestAnimationFrame(() => { const way = drawer.scrollWidth > drawer.clientWidth + 2 ? 'pan-x' : drawer.scrollHeight > drawer.clientHeight + 2 ? 'pan-y' : 'none'; for (const b of drawer.children) b.style.touchAction = way; });
+
+  const running = phase === 'run' && mode !== 'free';
+  $('drop').textContent = running ? 'Stop' : 'Drop';
+  $('drop').classList.toggle('stop', running);
+  $('grip').hidden = !sel; $('loose').hidden = !!sel || mode !== 'free'; $('say').hidden = !!sel || mode === 'free';
+  if (sel) {
+    const spec = TOOLS[sel.k];
+    for (const b of $('grip').children) {
+      if (b.dataset.do === 'back' || b.dataset.do === 'on') b.hidden = !spec.turn;
+      if (b.dataset.do === 'flip') b.hidden = !spec.flip;
+    }
+  }
+  $('hint').disabled = mode === 'free' || phase === 'won';
+  const best = mode === 'board' ? save.got[id] : save.day[id]?.got;
+  $('got').replaceChildren(...(mode === 'free' ? [] : washersRow(best ?? 0)));
+  $('got').setAttribute('aria-label', mode === 'free' ? '' : `${bits(best ?? 0)} of 3 washers`);
+  poke();
+}
+function washersRow(mask) {
+  return [0, 1, 2].map(i => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 22 22'); s.setAttribute('class', 'w' + (mask >> i & 1 ? ' has' : ''));
+    s.innerHTML = '<circle cx="11" cy="11" r="7"/>';
+    return s;
+  });
+}
+
+// ---- Hanging things ---------------------------------------------------------------------------------------------
+
+const others = t => [...board.fixed, ...up.filter(x => x !== t)];
+const fits = t => misfit(t, others(t), board.can);
+
+function swing(t, by) { // to the next angle that fits, that way round
+  const step = TOOLS[t.k].turn;
+  if (!step) return;
+  const was = t.r;
+  for (let i = 1; i <= 24 / step; i++) {
+    t.r = (was + by * step * i + 240) % 24;
+    if (!fits(t)) { if (t.r !== was) snd.thunk(); break; }
+    if (i === 24 / step) t.r = was;
+  }
+  if (t.r === was) snd.nope();
+  moved(t);
+}
+function flip(t) {
+  t.f = t.f ? 0 : 1;
+  const no = fits(t);
+  if (no) { t.f = t.f ? 0 : 1; snd.nope(); $('grip').hidden = true; $('say').hidden = false; say(WONT[no]); setTimeout(dress, 1300); return; }
+  snd.thunk(); moved(t);
+}
+function takeDown(t) { up = up.filter(x => x !== t); if (sel === t) sel = null; snd.thunk(); moved(); }
+function moved(t) {
+  if (t) lastTurn[t.k] = { r: t.r, f: t.f };
+  remember();
+  if (mode === 'free' && world) refit();
+  dress();
+}
+// The nearest place to where it was let go that it fits, if there's one close by.
+function settle(t, fx, fy, far = 1.7) {
+  const at = [];
+  for (let c = 0; c < COLS; c++) for (let row = 0; row < ROWS; row++) { const d = Math.hypot(c + 0.5 - fx, row + 0.5 - fy); if (d <= far) at.push([d, c, row]); }
+  at.sort((a, b) => a[0] - b[0]);
+  for (const [, c, row] of at) { const n = { ...t, c, row }; if (!misfit(n, others(t), board.can)) return n; }
+  return null;
+}
+function take(k, s) { // a tool out of the drawer, in the hand
+  const t = { k, c: 5, row: 6, r: 0, f: 0, ...(lastTurn[k] ?? { r: { wrench: 1, saw: 1, tape: 2, gun: 21, hammer: 0 }[k] ?? 0, f: 0 }) };
+  if (s !== undefined) t.s = +s;
+  return t;
+}
+function hangSomewhere(k, s) { // tapped, or picked with the keyboard: hang it near the middle
+  if (mode !== 'free' && left(k) < 1) { sel = up.find(t => t.k === k) ?? null; dress(); return; }
+  const t = take(k, s), n = settle(t, 5, 6.5, 12);
+  if (!n) { say('There’s no room for it.'); return; }
+  halt();
+  up.push(n); sel = n; snd.thunk(); moved(n);
+}
+const middleOf = t => { const [ux, uy] = heading(t), [x, y] = MIDDLE[t.k], m = t.f ? -1 : 1; return [x * ux - y * m * uy, x * uy + y * m * ux]; };
+
+// Where the swing handle sits: just past the tool's far end.
+const REACH = { wrench: 4.1, saw: 5.85, tape: 1.75, gun: 2.35, hammer: 4.35, elbow: 0 };
+function handleOf(t) {
+  if (TOOLS[t.k].turn !== 1) return null;
+  const [x, y] = heading(t), d = t.k === 'wrench' ? [3.7, 4.1, 4.5, 5, 5.5][t.s ?? 1] : REACH[t.k];
+  return [Math.min(W, Math.max(0, t.c + 0.5 + x * d)), Math.min(BENCH, Math.max(-0.6, t.row + 0.5 + y * d))];
+}
+
+// ---- Fingers and mice --------------------------------------------------------------------------------------------
+
+const spot = e => { const r = cv.getBoundingClientRect(); return painter.toBoard(e.clientX - r.left, e.clientY - r.top); };
+function find(x, y, slack) {
+  let best = null, near = slack;
+  for (const t of [...up, ...board.fixed]) { const d = away(t, x, y); if (d < near) { near = d; best = t; } }
+  return best;
+}
+cv.addEventListener('pointerdown', e => {
+  if (e.button || drag) return;
+  snd.wake();
+  const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
+  if (phase === 'won') { again(); }
+  if (sel) {
+    const h = handleOf(sel);
+    if (h && Math.hypot(h[0] - x, h[1] - y) < (touch ? 0.85 : 0.5)) { drag = { swing: sel, was: sel.r, id: e.pointerId }; hold(e); return; }
+  }
+  if (mode === 'free') {
+    if (y < 0.15 && Math.abs(x - board.drop) < 1.1) { drag = { tin: x - board.drop, id: e.pointerId }; hold(e); return; }
+    const c = board.can;
+    if (Math.abs(x - c.x) < CAN.half + 0.15 && y > c.y - CAN.h - 0.1) { drag = { can: x - c.x, id: e.pointerId }; hold(e); return; }
+  }
+  const t = find(x, y, touch ? 0.45 : 0.2);
+  if (t && board.fixed.includes(t)) {
+    sel = null; dress(); say(t.k === 'shelf' ? 'The shelf stays where it is.' : `Leave ${THE[t.k]}. It’s taped there.`); knock(board.fixed.indexOf(t), 5); snd.nope();
+    return;
+  }
+  if (!t) { if (sel) { sel = null; dress(); } return; }
+  halt();
+  drag = { t, had: sel === t, from: { c: t.c, row: t.row }, dx: x - t.c - 0.5, dy: y - t.row - 0.5, fx: t.c + 0.5, fy: t.row + 0.5, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false };
+  sel = t;
+  hold(e); dress();
+});
+function hold(e) { try { cv.setPointerCapture(e.pointerId); } catch { /* already gone */ } cv.classList.add('held'); poke(); }
+
+$('drawer').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button');
+  if (!b || e.button || drag) return;
+  snd.wake();
+  drag = { tray: b, id: e.pointerId, sx: e.clientX, sy: e.clientY, touch: e.pointerType !== 'mouse' };
+});
+$('drawer').addEventListener('click', e => { // a tap, or Enter
+  const b = e.target.closest('button');
+  if (b && !justDragged) hangSomewhere(b.dataset.k, b.dataset.s);
+});
+$('drawer').addEventListener('contextmenu', e => e.preventDefault());
+let justDragged = false;
+
+addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) {
+    if (!drag && e.target === cv && e.pointerType === 'mouse') { const [x, y] = spot(e), t = find(x, y, 0.2); cv.classList.toggle('over', !!t && !board.fixed.includes(t)); }
+    return;
+  }
+  const [x, y] = spot(e);
+  if (drag.tray) {
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (Math.hypot(dx, dy) < 7 || (drag.touch && drag.tray.style.touchAction === (Math.abs(dx) > Math.abs(dy) ? 'pan-x' : 'pan-y'))) return; // that's a scroll
+    const { k, s } = drag.tray.dataset;
+    if (mode !== 'free' && left(k) < 1) { drag = null; return; }
+    halt();
+    const t = take(k, s), [mx, my] = middleOf(t);
+    drag = { t, fresh: true, dx: mx, dy: my + (drag.touch ? 1.5 : 0), id: drag.id, moved: true };
+    sel = null; justDragged = true;
+    dress();
+  }
+  if (drag.t) {
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
+    drag.moved = true;
+    drag.fx = x - drag.dx; drag.fy = y - drag.dy;
+    drag.out = e.clientY > $('chest').getBoundingClientRect().top + 30 && !wideLayout.matches || x < -1.4 || x > W + 1.4;
+    drag.t.c = Math.min(COLS - 1, Math.max(0, Math.round(drag.fx - 0.5))); drag.t.row = Math.min(ROWS - 1, Math.max(0, Math.round(drag.fy - 0.5)));
+    drag.no = fits(drag.t);
+    drag.to = drag.no ? settle(drag.t, drag.fx, drag.fy) : { ...drag.t };
+  } else if (drag.swing) {
+    const t = drag.swing, vx = x - t.c - 0.5, vy = y - t.row - 0.5, l = Math.hypot(vx, vy);
+    if (l > 0.4) {
+      let best = -9, r = t.r;
+      RING.forEach(([a, b], i) => { const d = (a * vx + b * vy) / Math.hypot(a, b) / l; if (d > best) { best = d; r = i; } });
+      if (r !== t.r) { t.r = r; drag.no = fits(t); if (!drag.no) { drag.was = r; snd.thunk(); } }
+    }
+  } else if (drag.tin !== undefined) board.drop = Math.min(11.5, Math.max(0.5, Math.round((x - drag.tin) * 2) / 2));
+  else if (drag.can !== undefined) {
+    const c = { x: Math.min(11, Math.max(1, Math.round((x - drag.can) * 2) / 2)), y: BENCH };
+    if (c.x !== board.can.x && !up.some(t => misfit(t, [], c))) { board.can = c; if (world) refit(); }
+  }
+  poke();
+});
+function letGo(e, cancelled) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null; cv.classList.remove('held');
+  setTimeout(() => { justDragged = false; }, 0);
+  if (d.tray) return;
+  if (d.swing) { const no = fits(d.swing); d.swing.r = no ? d.was : d.swing.r; if (no) snd.nope(); moved(d.swing); return; }
+  if (d.t) {
+    const t = d.t;
+    if (!d.moved) { if (d.had && TOOLS[t.k].turn) swing(t, 1); else dress(); return; } // tapped again: swing it one hole on
+    if (cancelled && !d.fresh) Object.assign(t, d.from);
+    else if (cancelled || d.out) { if (d.fresh) dress(); else takeDown(t); return; }
+    else if (d.to) { t.c = d.to.c; t.row = d.to.row; if (d.fresh) up.push(t); sel = t; snd.thunk(); }
+    else { snd.nope(); const why = WONT[d.no]; if (!d.fresh) Object.assign(t, d.from); sel = null; moved(); if (why) say(why); return; }
+    moved(t);
+    return;
+  }
+  moved();
+}
+addEventListener('pointerup', e => letGo(e, false));
+addEventListener('pointercancel', e => letGo(e, true));
+
+$('grip').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !sel) return;
+  snd.wake(); halt();
+  ({ back: () => swing(sel, -1), on: () => swing(sel, 1), flip: () => flip(sel), down: () => takeDown(sel) })[b.dataset.do]();
+});
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
+  const onButton = e.target.closest?.('button, input, a');
+  const k = e.key.toLowerCase();
+  if (k === ' ' && !onButton) { e.preventDefault(); snd.wake(); press(); return; }
+  if (k === 'h') return $('hint').click();
+  if (k === 'm') return $('sound').click();
+  if (k === 'escape') { if (sel) { sel = null; dress(); } else halt(); return; }
+  if (!sel) return;
+  const go = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+  if (go && !e.target.closest?.('input')) {
+    e.preventDefault(); halt();
+    const n = { ...sel };
+    // Over anything in the way, to the next place it fits.
+    for (let i = 1; i < 15; i++) { n.c = sel.c + go[0] * i; n.row = sel.row + go[1] * i; if (!misfit(n, others(sel), board.can)) { sel.c = n.c; sel.row = n.row; snd.thunk(); moved(sel); return; } }
+    snd.nope();
+  } else if (k === 'r') { halt(); swing(sel, 1); } else if (k === 'e') { halt(); swing(sel, -1); } else if (k === 'f' && TOOLS[sel.k].flip) { halt(); flip(sel); } else if (k === 'delete' || k === 'backspace') { halt(); takeDown(sel); }
+});
+
+// ---- Dropping the ball -------------------------------------------------------------------------------------------
+
+function heard(kind, i, surface, speed, b) {
+  if (kind === 'washer') { snd.washer(bits(b.got) - 1); flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 }); return; }
+  if (kind === 'in') { snd.landed(b.got === 7); canV = 1.6 * Math.sign(b.vx || 1); return; }
+  if (speed < 0.9) { const v = Math.hypot(b.vx, b.vy); if (v > rolled) { rolled = v; rolledOn = surface; } return; }
+  snd.hit(surface, speed, i >= 0 ? world.tools[i] : null);
+  if (i >= 0) knock(i, speed);
+  if (kind === 'can') { rim = true; canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }
+}
+function knock(i, speed) { if (calm.matches) return; const j = jig.get(i) ?? { a: 0, v: 0 }; j.v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); jig.set(i, j); poke(); }
+
+const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard });
+function refit() { const was = world; world = newWorld(); world.balls = was.balls; world.t = was.t; }
+
+function press() {
+  if (mode === 'free') {
+    if (!world) world = newWorld();
+    if (world.balls.length < 40) world.drop(board.drop);
+    poke(); return;
+  }
+  if (phase === 'run') { halt(); return; }
+  if (phase === 'won') again();
+  sel = null; phase = 'run'; over = 0; trail = []; steps = 0; acc = 0; rim = false;
+  save.drops[id] = (save.drops[id] ?? 0) + 1; keep();
+  world = newWorld(); ball = world.drop(board.drop);
+  trail.push([ball.x, ball.y]);
+  say('');
+  dress();
+}
+$('drop').addEventListener('click', () => { snd.wake(); press(); });
+
+function halt() { // stop the run where it is, and leave its chalk line
+  if (mode === 'free' || phase !== 'run') return;
+  phase = 'hang'; chalk = trail; world = null; ball = null; snd.quiet(); dress();
+}
+function done() { // the ball has stopped being interesting
+  const b = ball, state = b.state;
+  chalk = trail; world = null; ball = null; snd.quiet();
+  if (state === 'can') return won(b);
+  phase = 'hang';
+  const miss = Math.abs(b.x - board.can.x) - CAN.half;
+  if (state === 'stuck') { const last = lastHit(b); say(last === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : last ? `It’s sitting on ${THE[last]}.` : 'It isn’t going anywhere.'); }
+  else if (rim) say('Off the can. So close.');
+  else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
+  else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${b.x < board.can.x ? 'left' : 'right'} of the can.`);
+  dress();
+}
+function lastHit(b) { let best = null, near = 0.6; for (const t of [...board.fixed, ...up]) { const d = away(t, b.x, b.y); if (d < near) { near = d; best = t.k; } } return best; }
+
+function won(b) {
+  phase = 'won';
+  lastGot = b.got;
+  const n = save.drops[id], got = b.got, spare = board.bag.length - up.length;
+  if (mode === 'board') { if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
+  else {
+    const d = save.day[id] ?? {};
+    save.day[id] = { done: true, drops: d.drops ?? n, got: bits(got) >= bits(d.got ?? 0) ? got : d.got };
+  }
+  keep(); dress();
+  const last = mode === 'board' && +id === BOARDS.length;
+  const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
+  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.';
+  const more = mode === 'day' && run > 1 ? ` ${run} days running.` : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : '';
+  const box = $('result');
+  box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
+  box.querySelector('h2').textContent = missing ? 'In the can.' : 'In the can, washers and all.';
+  box.querySelector('p').textContent = bitsOf + (last && !missing ? ' And that’s every board.' : more);
+  box.querySelector('.row').append(...washersRow(got));
+  const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', f); go.append(x); return x; };
+  const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
+  btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); });
+  box.hidden = false;
+  main.focus({ preventScroll: true });
+}
+function again() { phase = 'hang'; $('result').hidden = true; say('The chalk line is the run that worked.'); dress(); }
+function streak() { let n = 0; for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (!save.day[k]?.done) return n; n++; } }
+
+async function send(text, url, button) {
+  const all = text + '\n' + url;
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ text: all }); return; } catch (err) { if (err.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(all); const was = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = was; }, 1500); } catch { // not allowed to copy (a framed page, say): leave it out to be copied by hand
+    const box = document.createElement('input'); box.className = 'copy'; box.readOnly = true; box.value = all.replace('\n', ' '); box.setAttribute('aria-label', 'Copy this');
+    button.replaceWith(box); box.focus(); box.select();
+    box.addEventListener('blur', () => box.replaceWith(button), { once: true });
+  }
+}
+function shareDay(e) {
+  const d = save.day[id], got = bits(d.got);
+  send(`Hang Time, ${dayName(id)}: ${'🟡'.repeat(got)}${'⚪'.repeat(3 - got)} in ${plural(d.drops, 'drop')}`, SITE, e.currentTarget);
+}
+
+$('hint').addEventListener('click', () => {
+  if (mode === 'free' || phase === 'won') return;
+  halt(); sel = null;
+  const n = save.lines[id] ?? 0;
+  if (n >= board.sol.length) say('Every tool has its outline now.');
+  else { save.lines[id] = n + 1; say(`Painted an outline for ${THE[board.sol[n].k]}.`); snd.wake(); keep(); }
+  dress(); $('say').hidden = false;
+});
+const showSound = () => $('sound').setAttribute('aria-pressed', save.sound);
+$('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSound(save.sound); if (save.sound) { snd.wake(); snd.thunk(); } showSound(); keep(); });
+
+// ---- Free hang ---------------------------------------------------------------------------------------------------
+
+$('drip').addEventListener('click', () => { snd.wake(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
+$('clear').addEventListener('click', () => { if (up.length) { up = []; moved(); } });
+$('share').addEventListener('click', e => send('A wall I hung in Hang Time:', SITE + '#w=' + encodeURIComponent(pack({ drop: board.drop, can: board.can, sol: up })), e.currentTarget));
+
+// ---- Every frame -------------------------------------------------------------------------------------------------
+
+let ticking = false, then = 0;
+function poke() { if (!ticking) { ticking = true; then = 0; requestAnimationFrame(tick); } }
+function tick(now) {
+  const dt = then ? Math.min(0.05, (now - then) / 1000) : 1 / 60;
+  then = now;
+  const busy = advance(dt);
+  paint(now / 1000);
+  if (busy) requestAnimationFrame(tick); else ticking = false;
+}
+function advance(dt) {
+  let busy = !!drag;
+  rolled = 0;
+  if (world && (phase === 'run' || mode === 'free')) {
+    busy = true; acc = Math.min(acc + dt, 0.1);
+    while (acc >= DT) {
+      acc -= DT;
+      if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
+      world.step();
+      if (mode !== 'free' && ball.state === 'fall' && ++steps % 4 === 0) trail.push([ball.x, ball.y]);
+    }
+    const blow = world.guns.length ? (world.balls.some(b => b.blown) ? 2 : 1) : 0;
+    snd.bed(rolled > 0.6 ? rolled : 0, rolledOn, blow);
+    if (mode === 'free') {
+      world.balls = world.balls.filter(b => b.state === 'fall' || world.t - b.end < 1.1);
+      if (!world.balls.length && !dripping) { world = null; snd.quiet(); }
+    } else if (ball.state !== 'fall') {
+      over += dt;
+      if (over > (ball.state === 'can' ? 0.85 : 0.6)) done();
+    }
+  }
+  for (const [i, j] of jig) { j.v += (-j.a * 900 - j.v * 16) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(i); else busy = true; }
+  canV += (-canJig * 700 - canV * 13) * dt; canJig += canV * dt;
+  if (Math.abs(canJig) + Math.abs(canV) * 0.03 < 0.002) canJig = canV = 0; else busy = true;
+  for (const f of flying) f.t += dt;
+  flying = flying.filter(f => f.t < 0.5);
+  return busy || flying.length > 0;
+}
+function paint(time) {
+  const p = painter, running = !!world, fixed = board.fixed;
+  p.background();
+  for (const t of board.sol.slice(0, mode === 'free' ? 0 : save.lines[id] ?? 0)) p.outline(t);
+  if (drag?.to && drag.moved && !drag.out) p.outline(drag.to, '#ffd35c', 0.07);
+  const line = running && mode !== 'free' ? trail : chalk;
+  if (line) p.trail(line, { alpha: running ? 0.45 : 0.85 });
+  for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, time, running); if (t.k === 'magnet') p.pull(t, time, running); }
+  const shown = ball ?? null;
+  board.washers.forEach(([x, y], i) => { const got = (shown ? shown.got : phase === 'won' ? lastGot : 0) >> i & 1; p.washer(x, y, { ghost: !!got }); });
+  p.loose = running;
+  const swung = i => world?.hammers.find(h => h.i === i);
+  [...fixed, ...up].forEach((t, i) => {
+    if (t === drag?.t && drag.moved) return;
+    const h = swung(i);
+    p.tool(t, { jig: jig.get(i)?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), bad: t === drag?.swing && !!drag.no });
+    if (i < fixed.length) p.taped(t);
+  });
+  p.loose = false;
+  if (sel && !drag?.moved && phase !== 'won') {
+    p.outline(sel, '#ffd35c', 0.07);
+    const h = handleOf(sel);
+    if (h) handle(...h, sel);
+  }
+  for (const f of flying) p.washer(f.x, f.y - f.t * 2.4, { spin: f.t * 22, alpha: 1 - f.t * 2 });
+  p.tin(board.drop, !running || mode === 'free' || (ball && ball.y > 1.6));
+  const can = board.can, inside = b => b.x > can.x - CAN.half - 0.1 && b.x < can.x + CAN.half + 0.1 && b.y > can.y - CAN.h - 0.1 && b.y < can.y + 0.1;
+  p.canBack(can, canJig);
+  const balls = world ? world.balls : [];
+  for (const b of balls) if (inside(b)) p.ball(b.x, b.y, b.a, false);
+  p.canFront(can, canJig);
+  for (const b of balls) if (!inside(b)) p.ball(b.x, b.y, b.a, true, mode === 'free' && b.end ? 1 - Math.max(0, world.t - b.end - 0.7) / 0.4 : 1);
+  if (drag?.t && drag.moved) p.tool(drag.t, { x: drag.fx, y: drag.fy, lift: 0.14, hooks: false, alpha: drag.out ? 0.55 : 0.96, bad: !drag.to && !drag.out });
+}
+function handle(x, y, t) {
+  const c = painter.c, [ux, uy] = heading(t);
+  c.save(); c.translate(x, y);
+  c.beginPath(); c.arc(0.04, 0.08, 0.4, 0, 7); c.fillStyle = 'rgba(8,36,33,.4)'; c.fill();
+  c.beginPath(); c.arc(0, 0, 0.4, 0, 7); c.fillStyle = '#ffd35c'; c.fill(); c.lineWidth = 0.05; c.strokeStyle = '#6b4a05'; c.stroke();
+  c.rotate(Math.atan2(uy, ux)); c.lineWidth = 0.08; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#1c2526';
+  c.beginPath(); c.arc(-1.2, 0, 1.2, -0.17, 0.17); c.stroke();
+  for (const s of [-1, 1]) { c.beginPath(); c.moveTo(-0.13, s * 0.12); c.lineTo(-0.02, s * 0.24); c.lineTo(0.12, s * 0.13); c.stroke(); }
+  c.restore();
+}
+
+// ---- The wall of boards ------------------------------------------------------------------------------------------
+
+const X = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
+function fill() {
+  const page = $('page');
+  page.replaceChildren();
+  const top = el('div', 'top', `<h1>Hang Time</h1><button type="button" class="close" aria-label="Back to the wall">${X}</button>`);
+  top.querySelector('button').addEventListener('click', shut);
+  const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak();
+  const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { f(); shut(); }); modes.append(b); };
+  card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done in ${plural(d.drops, 'drop')}${run > 1 ? `, ${run} days running` : ''}.` : 'A new one every day, the same for everyone.'), openDay);
+  card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
+  page.append(top, modes);
+  for (const c of CHAPTERS) {
+    const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags');
+    h.textContent = c.name; p.textContent = c.kinds.map(k => DOES[k]).join(' ') || c.about;
+    for (let n = c.from; n <= c.to; n++) {
+      const b = el('button'), got = save.got[n]; b.type = 'button'; b.append(String(n));
+      const dots = el('em'); for (let i = 0; i < 3; i++) dots.append(el('i', got !== undefined && i < bits(got) ? 'has' : '')); b.append(dots);
+      b.classList.toggle('done', got !== undefined); b.classList.toggle('here', mode === 'board' && +id === n);
+      b.disabled = !isOpen(n);
+      b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers` : isOpen(n) ? '' : ', not open yet'}`);
+      b.addEventListener('click', () => { openBoard(n); shut(); });
+      g.append(b);
+    }
+    s.append(h, p, g); page.append(s);
+  }
+  const help = el('section', 'wall', '<h2>What’s in the drawer</h2><p>Drag a tool onto the wall. Tap it to select it, then swing it by the yellow handle or tap it again. Drop as often as you like.</p>'), ul = el('ul', 'kinds');
+  for (const k of Object.keys(NAME)) { const li = el('li'), t = el('div'); t.innerHTML = '<b></b> '; t.firstChild.textContent = NAME[k] + '.'; t.append(DOES[k]); li.append(icon({ k }, 54, 46), t); ul.append(li); }
+  help.append(ul); page.append(help);
+  page.append(el('footer', 'jd-foot', '<a href="https://junkdrawer.works/">Part of junkdrawer.works</a> <span aria-hidden="true">·</span> <a href="https://junkdrawer.works/privacy.html">Privacy</a>'));
+}
+let guard = null;
+function open() {
+  if (!$('sheet').hidden) return;
+  halt(); dripping = false; $('drip').setAttribute('aria-pressed', 'false');
+  fill(); $('sheet').hidden = false; $('sheet').scrollTop = 0;
+  $('page').querySelector('.here')?.scrollIntoView({ block: 'center' });
+  if ((furthest() < 6)) $('sheet').scrollTop = 0;
+  $('app').inert = true;
+  try { if (history.state?.__edgeGuard && guard.adopt()) history.replaceState({ sheet: 1 }, ''); else history.pushState({ sheet: 1 }, ''); } catch { /* no history in here */ }
+  $('page').querySelector('.close').focus({ preventScroll: true });
+}
+function hide() { $('sheet').hidden = true; $('app').inert = false; $('menu').focus({ preventScroll: true }); poke(); }
+function shut() { if ($('sheet').hidden) return; hide(); try { if (history.state?.sheet) history.back(); } catch { /* */ } }
+addEventListener('popstate', () => { if (!$('sheet').hidden && !history.state?.sheet) hide(); });
+$('menu').addEventListener('click', open);
+
+// ---- Setting up --------------------------------------------------------------------------------------------------
+
+function fit() {
+  const s = $('stage'), cs = getComputedStyle(s), px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  painter.resize(wideLayout.matches ? innerWidth - $('chest').offsetWidth - 26 * 4 : s.clientWidth - px, s.clientHeight - py);
+  if (board) paint(performance.now() / 1000);
+}
+new ResizeObserver(fit).observe($('stage'));
+addEventListener('resize', fit);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } });
+
+guard = guardEdges({ surfaces: [cv, $('drawer')] });
+snd.setSound(save.sound); showSound();
+const link = /^#w=(.+)/.exec(location.hash);
+if (link) { let code = ''; try { code = decodeURIComponent(link[1]); } catch { /* a broken link: their own wall */ } openFree(code); try { history.replaceState(history.state, '', location.pathname + location.search); } catch { /* */ } }
+else if (save.at === 'free') openFree();
+else if (save.at === 'day') openDay();
+else openBoard(+save.at || 1);
+document.fonts?.ready.then(() => { painter.refresh(); shelfOf = ''; dress(); });
+Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.fonts?.load(f))).then(() => { painter.refresh(); shelfOf = ''; dress(); }).catch(() => {});
+fit();
+
+// For the tests and the screenshots.
+window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
+if (location.protocol === 'https:' || location.hostname === 'localhost') { try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch { /* a framed copy: no offline there */ } }

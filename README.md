@@ -1,0 +1,58 @@
+# Hang Time
+
+**Play it: [hang-time.junkdrawer.works](https://hang-time.junkdrawer.works/)**
+
+**Hang tools on a garage peg board to steer a ball bearing into a coffee can.** A wrench is a short ramp, a handsaw is a long slide, a tape measure kicks. Hang what's in the drawer, tap Drop and watch. When it misses, a chalk line shows where it went, and you move something and go again.
+
+<p align="center">
+  <img src="docs/phone-board.png" alt="A teal peg board in a pine frame. A ball bearing has left a chalk line down over tools hung on hooks and into a coffee can on the bench" width="250">
+  &nbsp;
+  <img src="docs/phone-free.png" alt="Free hang: seven wrenches of different sizes on the board with several ball bearings falling through them" width="250">
+  &nbsp;
+  <img src="docs/phone-boards.png" alt="The list of boards, drawn as numbered hang tags on a peg board, some of them gold with washers under the number" width="250">
+</p>
+
+## How it plays
+
+- **Drag a tool out of the drawer** and let go over the board. It snaps to the peg holes.
+- **Swing it** by the yellow handle, with the arrows, or by tapping it again. A tool hangs from one hook and leans on a second, so the only angles are the ones real peg holes allow: twenty-four of them.
+- **Eight tools.** The wrench and handsaw are ramps (flip the saw and the teeth slow the ball down). The funnel catches wide, the pipe elbow turns a fall sideways, the tape measure throws the ball back, the magnet bends its path, the heat gun blows it along, and the hammer swings.
+- **Three brass washers** hang on every board. They're extras.
+- **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time.
+- **Eighty boards, and a new one every day** that's the same for everyone.
+- **Free hang** has every tool and as many as you like. The five wrenches are tuned, so with a ball dropping every second or so, the board plays a tune. Share sends your board as a link.
+- On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down.
+- No account and no server. Your boards and washers stay in your browser. It works offline and installs to a phone's home screen.
+
+## Running it
+
+It's a static site: plain HTML, CSS and JavaScript, with no build step.
+
+```sh
+npx serve .                   # or any static file server, then open the printed address
+npm test                      # checks every board has an answer, then plays it in Chromium (needs Playwright)
+node tools/screenshots.mjs    # redraws docs/*.png and og.png
+node tools/make-icons.mjs     # redraws the PNG icons from icon.svg
+node tools/build.mjs          # the whole game as one HTML file, in dist/
+```
+
+To put it online with GitHub Pages: **Settings → Pages → Build and deployment → Deploy from a branch**, then pick `main` and `/ (root)`.
+
+### Where the boards come from
+
+`tools/mine.mjs` plays first and makes the board afterwards. It drops a ball, hangs a tool in its way, sees where the ball goes now, hangs another, and puts the can where it ends up. It throws out answers that depend on a lucky bounce (the ball is nudged a few thousandths of a hole each way) and boards with a tool that doesn't matter. Then a careless player tries each one 1,500 times, and how often that works is how hard the board is. `tools/curate.mjs` picks the ones that ship.
+
+The boards only work if the ball does the same thing on every phone, so `js/sim.js` sticks to sums that every browser rounds the same way: no sines, no cosines, no random numbers. The angles come from pairs of peg holes instead.
+
+### Files
+
+- `js/sim.js`: the physics, the shape of every tool, and what each surface does to the ball.
+- `js/draw.js`: the board, the tools, the can and the ball, all drawn in code.
+- `js/sound.js`: every clink and thud, also made in code.
+- `js/app.js`: dragging, dropping, the drawer, the list of boards, saving.
+- `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string.
+- `js/edge-guard.js`: keeps a drag near the side of a phone's screen from counting as Back.
+- `tools/tune.mjs`: finds a set of wrenches that ring in time, for Free hang to open with.
+- `test/`: the unit tests and the browser test. `physics.txt` is a fingerprint of where every answer ends up. If the physics changes, the boards need making again.
+- `fonts/`: Dela Gothic One and Barlow (SIL Open Font License), served from here so nothing loads from elsewhere.
+- `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.
