@@ -149,7 +149,7 @@ function strip() {
   for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere() || (bare && e.id === 'share'); // whatever is there: a box to copy from can stand in for Share
   if (copy()) clear.hidden = $('beat').parentElement.hidden = true; // they step aside, or there'd be no seeing that it's a link
   clear.textContent = bare ? 'First wall' : 'Clear';
-  if (bare) clear.setAttribute('aria-label', 'Hang the wall Free hang starts with'); else clear.removeAttribute('aria-label');
+  if (bare) clear.setAttribute('aria-label', 'First wall, the one Free hang starts with'); else clear.removeAttribute('aria-label');
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
