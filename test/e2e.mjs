@@ -620,6 +620,22 @@ await page.tap('#drip');
   }
 }
 
+// The yellow handle turns a tool as far as the finger goes, from wherever on it it was taken, and leaves the tool beside it
+// alone.
+{
+  const p = await visit({ at: 'free', free: '3.5|9,16.2||||', met: { free: 1 } }), hand = await finger(p), now = () => p.evaluate(() => [hangTime.state.sel?.k, ...hangTime.state.up.map(t => t.r)].join());
+  await p.evaluate(() => hangTime.hang([{ k: 'tape', c: 5, row: 7, r: 0, f: 0 }])); await hand.tap(...await hand.at(5.5, 7.5)); assert.equal(await now(), 'tape,0');
+  // Off the middle of it, a wobble is nothing. Round by a twelfth, it's two of the twenty-four, and back again.
+  for (const [ox, oy] of [[0, 0], [0, 0.6], [0.4, -0.4], [-0.3, 0.6]]) {
+    const [x, y] = await hand.at(5.5 + 1.75 + ox, 7.5 + oy), [cx, cy] = await hand.at(5.5, 7.5), a = Math.atan2(y - cy, x - cx), l = Math.hypot(x - cx, y - cy), round = d => [cx + l * Math.cos(a + d), cy + l * Math.sin(a + d)];
+    await hand.send('touchStart', x, y); for (const [dx, dy] of [[1, 0], [0, 1], [-1, -1], [0, 3]]) { await hand.send('touchMove', x + dx, y + dy); assert.equal(await now(), 'tape,0', `a wobble at ${ox}, ${oy}`); }
+    for (let i = 1; i <= 10; i++) await hand.send('touchMove', ...round(Math.PI / 6 * i / 10)); assert.equal(await now(), 'tape,2', `from ${ox}, ${oy}`); for (let i = 9; i >= 0; i--) await hand.send('touchMove', ...round(Math.PI / 6 * i / 10)); await hand.send('touchEnd'); assert.equal(await now(), 'tape,0');
+  }
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 2, row: 5, r: 0, f: 0 }, { k: 'tape', c: 7, row: 5, r: 0, f: 0 }])); await hand.tap(...await hand.at(4, 5.5)); assert.equal(await now(), 'wrench,0,0');
+  await hand.tap(...await hand.at(6.65, 5.5)); assert.equal(await now(), 'wrench,0,0', 'the handle'); await hand.tap(...await hand.at(7.3, 5.5)); assert.equal(await now(), 'tape,0,0', 'the tape beside it');
+  await p.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });

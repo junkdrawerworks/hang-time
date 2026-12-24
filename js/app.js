@@ -377,8 +377,13 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
   if (phase === 'won') { again(); sayAgain(); }
   if (sel) {
-    const h = handleOf(sel);
-    if (h && Math.hypot(h[0] - x, h[1] - y) < (touch ? 0.85 : 0.5)) { drag = { swing: sel, from: sel.r, was: sel.r, id: e.pointerId }; hold(e); return; }
+    const h = handleOf(sel), far = h ? Math.hypot(h[0] - x, h[1] - y) : 9, on = far > 0.45 && find(x, y, 0.01); // well off its middle, and on the tool beside it
+    if (far < (touch ? 0.85 : 0.5) && !(up.includes(on) && on !== sel)) {
+      // It turns as far as the finger goes round the hook, from wherever on the handle it was taken.
+      const [ux, uy] = heading(sel), vx = x - sel.c - 0.5, vy = y - sel.row - 0.5, l = Math.hypot(vx, vy) || 1;
+      drag = { swing: sel, from: sel.r, was: sel.r, cos: (vx * ux + vy * uy) / l, sin: (vx * uy - vy * ux) / l, sx: e.clientX, sy: e.clientY, id: e.pointerId };
+      hold(e); return;
+    }
   }
   if (mode === 'free') {
     if (y < 0.15 && Math.abs(x - board.drop) < 1.1) { drag = { tin: x - board.drop, from: board.drop, id: e.pointerId }; hold(e); return; }
@@ -437,7 +442,9 @@ addEventListener('pointermove', e => {
     const onWall = x > VIEW.x && x < VIEW.x + VIEW.w && y > VIEW.y && y < VIEW.y + VIEW.h;
     drag.to = landing(drag.t, drag.fx, drag.fy, drag.fresh || learning(), drag.no, onWall && (drag.no === 'off' || drag.no === 'hook') ? 5 : undefined);
   } else if (drag.swing) {
-    const t = drag.swing, vx = x - t.c - 0.5, vy = y - t.row - 0.5, l = Math.hypot(vx, vy);
+    if (!drag.going && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
+    drag.going = true;
+    const t = drag.swing, fx = x - t.c - 0.5, fy = y - t.row - 0.5, l = Math.hypot(fx, fy), vx = fx * drag.cos - fy * drag.sin, vy = fx * drag.sin + fy * drag.cos;
     if (l > 0.4) {
       let best = -9, r = t.r;
       RING.forEach(([a, b], i) => { const d = (a * vx + b * vy) / Math.hypot(a, b) / l; if (d > best) { best = d; r = i; } });
