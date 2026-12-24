@@ -213,8 +213,9 @@ export class Painter {
     this.frame();
   }
 
-  // One tool. dir: which way it points (a hammer swings), jig: a small knock, in radians.
-  tool(t, { dir = heading(t), jig = 0, x = t.c + 0.5, y = t.row + 0.5, alpha = 1, lift = 0, bad = false, hooks = true } = {}) {
+  // One tool. dir: which way it points (a hammer swings), jig: how far off that it is just now, in radians, rests: whether
+  // it's leaning on its second hook.
+  tool(t, { dir = heading(t), jig = 0, x = t.c + 0.5, y = t.row + 0.5, alpha = 1, lift = 0, bad = false, hooks = true, rests = true } = {}) {
     const c = this.c, a = Math.atan2(dir[1], dir[0]) + jig, put = (s, dx, dy) => {
       c.save(); c.translate(x + dx, y + dy); c.rotate(a); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
     };
@@ -224,7 +225,7 @@ export class Painter {
     c.globalAlpha = 1;
     if (hooks && t.k !== 'shelf' && t.k !== 'plate') {
       this.hook(x, y);
-      if (t.k === 'wrench' || t.k === 'saw' || t.k === 'hammer') { const [dx, dy] = RING[t.r ?? 0]; if (t.k !== 'hammer' || !this.loose) this.hook(x + dx, y + dy); }
+      if (t.k === 'wrench' || t.k === 'saw' || t.k === 'hammer') { const [dx, dy] = RING[t.r ?? 0]; if (rests) this.hook(x + dx, y + dy); }
     }
   }
   // The one in somebody's hand goes on a canvas of its own, just big enough, at the wall's scale. Answers where its hook
@@ -327,7 +328,7 @@ export class Painter {
     if (!spin && alpha === 1) this.hook(x, y - 0.02);
   }
   ball(x, y, a, shadow = true, alpha = 1) {
-    const c = this.c; c.globalAlpha = Math.max(0, alpha);
+    const c = this.c; c.globalAlpha = Math.max(0, Math.min(1, alpha));
     if (shadow) { c.beginPath(); c.arc(x + 0.12, y + 0.18, R, 0, TAU); c.fillStyle = 'rgba(8,36,33,.32)'; c.fill(); }
     const g = c.createRadialGradient(x - 0.1, y - 0.12, 0.02, x, y, R); g.addColorStop(0, '#ffffff'); g.addColorStop(0.3, '#dce4e7'); g.addColorStop(0.72, '#7e8d93'); g.addColorStop(0.92, '#48565b'); g.addColorStop(1, '#8fa0a5');
     c.beginPath(); c.arc(x, y, R, 0, TAU); c.fillStyle = g; c.fill(); edge(c, 0.03, 'rgba(18,30,33,.8)');

@@ -59,6 +59,7 @@ let drag = null;          // what's in the hand: a tool, the swing handle, the t
 let justDragged = false;  // so that the click after a drag out of the drawer hangs nothing
 let phase = 'hang';       // 'hang', 'run', 'won'
 let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, acc = 0, rim = false;
+let loose = null;         // a ball that missed, bouncing itself out once the run is over
 let jig = new Map(), canJig = 0, canV = 0, flying = [], rolled = 0, rolledOn = '';
 let dripping = false, nextDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
@@ -160,7 +161,7 @@ function fitting(list, b, any) { // the ones that are in the drawer (any number 
   return on;
 }
 function reset() {
-  hush(); past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
+  hush(); past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; loose = null; jig.clear(); flying = []; canJig = canV = 0;
   dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   $('result').hidden = true;
   snd.quiet();
@@ -554,7 +555,16 @@ function heard(kind, i, surface, speed, b) {
   if (i >= 0) knock(world.tools[i], speed);
   if (kind === 'can') { if (b.state === 'fall') rim = true; show(() => { canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }); }
 }
-function knock(t, speed) { show(() => { const j = jig.get(t) ?? { a: 0, v: 0 }; j.v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); jig.set(t, j); }); }
+// How a tool stands off from where it hangs: j.a in radians, back to nothing on a spring. It rocks a little when it's
+// struck. The slow spring brings something that has a long way to come straight home, and no further.
+const SPRING = { rock: [900, 16], slow: [150, 24.5] };
+const joggle = t => { const j = jig.get(t) ?? { a: 0, v: 0, on: 'rock' }; jig.set(t, j); return j; };
+function knock(t, speed) { show(() => { joggle(t).v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); }); }
+function comeRound(t, [x, y]) { show(() => { // from pointing that way
+  const [ux, uy] = heading(t), j = joggle(t);
+  j.a += Math.atan2(ux * y - uy * x, ux * x + uy * y); j.on = Math.abs(j.a) > 0.52 ? 'slow' : 'rock';
+}); }
+const hammersHome = () => { for (const h of world.hammers) comeRound(h.t, [h.x, h.y]); };
 
 // Long bounces are the point of Free hang, so a ball gets longer there before it's called stuck.
 const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard, maxT: mode === 'free' ? 20 : undefined });
@@ -576,7 +586,7 @@ function press() {
   }
   if (phase === 'run') { halt(); return; }
   if (phase === 'won') again();
-  older = chalk;
+  older = chalk; loose = null; jig.clear();
   sel = null; phase = 'run'; over = 0; trail = []; steps = 0; acc = 0; rim = false;
   save.drops[id] = (save.drops[id] ?? 0) + 1; keep();
   world = newWorld(); ball = world.drop(board.drop); snd.leave(); mark('drop');
@@ -590,12 +600,18 @@ function halt() { // stop the run where it is, and leave its chalk line
   if (telling) hush();
   if (mode === 'free' || phase !== 'run') return;
   if (steps >= LONG) say('');
+  hammersHome();
   phase = 'hang'; chalk = trail; world = null; ball = null; snd.quiet(); dress();
 }
 function done() { // the ball has stopped being interesting
   const b = ball, state = b.state, [x] = trail[trail.length - 1]; // the ball has rolled on since it landed
   const seat = state === 'stuck' && under(b);
   mark('end');
+  hammersHome();
+  if (state !== 'can') {
+    const { tools } = world; loose = { world, ball: b, t: 0, acc: 0 };
+    world.onHit = (kind, i, surface, speed) => { if (kind !== 'washer' && speed >= 0.9) snd.hit(surface, speed, tools[i], i, due); };
+  }
   chalk = trail; world = null; ball = null; snd.quiet();
   if (state === 'can') return won(b);
   phase = 'hang';
@@ -725,13 +741,17 @@ function advance(dt) {
     snd.bed(rolled > 0.6 ? rolled : 0, rolledOn, blow);
     if (mode === 'free') {
       world.balls = world.balls.filter(b => b.state === 'fall' || world.t - b.end < 1.1);
-      if (!world.balls.length && !dripping) { world = null; snd.quiet(); }
+      if (!world.balls.length && !dripping) { hammersHome(); world = null; snd.quiet(); }
     } else if (ball.state !== 'fall') {
       over += dt;
       if (over > (ball.state === 'can' ? 0.85 : 0.6)) done();
     }
   }
-  for (const [t, j] of jig) { j.v += (-j.a * 900 - j.v * 16) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(t); else busy = true; }
+  if (loose) { // it goes on for a second as it was, fading, or fades where it is
+    for (loose.acc += calm.matches ? 0 : dt; loose.acc >= DT;) { loose.acc -= DT; due = Math.max(0, late - loose.acc); loose.world.step(); }
+    if ((loose.t += dt) > 1) loose = null; else busy = true;
+  }
+  for (const [t, j] of jig) { const [pull, drag] = SPRING[j.on]; j.v += (-j.a * pull - j.v * drag) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(t); else busy = true; }
   canV += (-canJig * 700 - canV * 13) * dt; canJig += canV * dt;
   if (Math.abs(canJig) + Math.abs(canV) * 0.03 < 0.002) canJig = canV = 0; else busy = true;
   for (const f of flying) f.t += dt;
@@ -749,15 +769,14 @@ function paint(time) {
   for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, calm.matches ? 0 : time, running); if (t.k === 'magnet') p.pull(t, calm.matches ? 0 : time, running); }
   const shown = ball ?? null;
   board.washers.forEach(([x, y], i) => { const got = (shown ? shown.got : phase === 'won' ? lastGot : 0) >> i & 1; p.washer(x, y, { ghost: !!got }); });
-  p.loose = running;
   const swung = i => world?.hammers.find(h => h.i === i);
   [...fixed, ...up].forEach((t, i) => {
     if (t === drag?.t && drag.moved) return;
     const h = swung(i);
-    p.tool(t, { jig: jig.get(t)?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
+    const j = jig.get(t);
+    p.tool(t, { jig: j?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), rests: t.k !== 'hammer' || !(running || j?.on === 'slow'), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
     if (i < fixed.length) p.taped(t);
   });
-  p.loose = false;
   if (sel && !drag?.moved && phase !== 'won') {
     p.outline(sel, '#ffd35c', 0.07);
     const h = handleOf(sel);
@@ -771,6 +790,7 @@ function paint(time) {
   for (const b of balls) if (inside(b)) p.ball(b.x, b.y, b.a, false);
   p.canFront(can, canJig);
   for (const b of balls) if (!inside(b)) p.ball(b.x, b.y, b.a, true, mode === 'free' && b.end ? 1 - Math.max(0, world.t - b.end - 0.7) / 0.4 : 1);
+  if (loose) p.ball(loose.ball.x, loose.ball.y, loose.ball.a, true, (1 - loose.t) / 0.4);
   carry();
 }
 // What's in the hand has a canvas of its own above everything, so it shows from the moment it leaves the drawer and the
@@ -895,5 +915,5 @@ Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.font
 fit();
 
 // For the tests and the screenshots.
-window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk, older, steps: [past.length, ahead.length], held: !!drag }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
+window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk, older, steps: [past.length, ahead.length], held: !!drag, moving: [!!loose, jig.size, flying.length, canJig].join() }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
 if (location.protocol === 'https:' || location.hostname === 'localhost') { try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch { /* a framed copy: no offline there */ } }

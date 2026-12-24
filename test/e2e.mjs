@@ -561,7 +561,7 @@ await page.tap('#drip');
 // A run that's getting nowhere says so while there's still time to stop it, and leaves a ring where the ball was. What it's
 // sitting on is the one that's under it, and a taped one is called that when the drawer has one the same.
 {
-  const p = await visit({ at: 67, got: { 1: 7 }, drops: { 67: 9 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: byHand });
+  const p = await visit({ at: 67, got: { 1: 7 }, drops: { 67: 9 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: byHand, deviceScaleFactor: 1 });
   const drop = (bag, fixed, list) => p.evaluate(([bag, fixed, l]) => { hangTime.openBoard(67); Object.assign(hangTime.state.board, { bag, fixed, washers: [] }); hangTime.hang(l); hangTime.press(); }, [bag, fixed, list]), said = () => p.locator('#say').innerText();
   const tin = await p.evaluate(() => { hangTime.openBoard(67); return hangTime.state.board.drop; }), tape = { k: 'tape', c: Math.floor(tin), row: 6, r: 0, f: 0 };
   await drop(['tape'], [], [tape]); await p.evaluate(() => step(470)); assert.equal(await said(), ''); await p.evaluate(() => step(20)); assert.equal(await said(), 'Going nowhere. Tap Stop when you’ve seen enough.');
@@ -576,11 +576,31 @@ await page.tap('#drip');
 // Somebody who has asked for less motion gets the ball and the hammers, and nothing that moves for show: once the ball is
 // in the can the picture is still, on a board with a heat gun and one with a magnet.
 for (const reducedMotion of ['reduce', 'no-preference']) {
-  const p = await visit({ at: 47, got: { 1: 7 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: byHand, reducedMotion }), still = reducedMotion === 'reduce';
+  const p = await visit({ at: 47, got: { 1: 7 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: byHand, reducedMotion, deviceScaleFactor: 1 }), still = reducedMotion === 'reduce';
   for (const n of [47, 37]) {
     const [first, then] = await p.evaluate(n => { hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); for (let i = 0; i < 900 && hangTime.state.balls[0].state !== 'can'; i++) step(); step(26); const look = () => document.getElementById('wall').toDataURL(), a = look(); step(6); return [a, look()]; }, n);
     assert.equal(await p.evaluate(() => hangTime.state.phase), 'run'); assert.equal(first === then, still, `board ${n}, ${reducedMotion}`);
   }
+  await p.context().close();
+}
+
+// A ball that misses goes on bouncing for a second while the words and the button are already there, and a hammer swings
+// home. A new drop, or another board, takes the ball away at once, and however many drops there have been, nothing that
+// moves and nothing that sounds is left.
+{
+  const p = await visit({ at: 1, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: `(${byHand})(); window.sounds = { going: 0, beds: new Map() };
+    for (const N of [OscillatorNode, AudioBufferSourceNode]) { const start = N.prototype.start; N.prototype.start = function (...a) { if (!this.loop) { sounds.going++; this.addEventListener('ended', () => sounds.going--); } return start.apply(this, a); }; }
+    { const to = AudioParam.prototype.setTargetAtTime; AudioParam.prototype.setTargetAtTime = function (v, ...a) { if (this.maxValue > 1e30) sounds.beds.set(this, v); return to.call(this, v, ...a); }; }`, deviceScaleFactor: 1 });
+  const drop = (n, list) => p.evaluate(([n, l]) => { if (n) { hangTime.openBoard(n); hangTime.hang(l ?? hangTime.state.board.sol); } hangTime.press(); return run(); }, [n, list]), moving = () => p.evaluate(() => hangTime.state.moving);
+  await p.tap('#wall', { position: { x: 5, y: 60 } }); // for the sound
+  // The run is over at the same frame as it always was.
+  assert.deepEqual([await drop(1, []), await drop(30, []), await drop(57)], [103, 104, 214]);
+  await drop(1, []); assert.equal(await p.locator('#drop').innerText(), 'Drop'); assert.match(await moving(), /^true,/); await p.evaluate(() => step(58)); assert.match(await moving(), /^true,/); await p.evaluate(() => step(4)); assert.equal(await moving(), 'false,0,0,0');
+  await drop(1, []); await p.evaluate(() => hangTime.press()); assert.match(await moving(), /^false,/, 'a new drop'); await p.evaluate(() => run()); await p.evaluate(() => hangTime.openBoard(2)); assert.equal(await moving(), 'false,0,0,0', 'another board');
+  await drop(57); assert.match(await moving(), /^false,[1-9]/, 'the hammer is on its way home'); await p.evaluate(() => step(60)); assert.equal(await moving(), 'false,0,0,0');
+  for (let i = 0; i < 40; i++) { await drop([0, 0, 60, 47, 37][i % 5], i % 2 ? [] : null); assert.equal(await p.evaluate(() => hangTime.state.balls.length), 0); }
+  assert.equal(await p.evaluate(() => { step(100); return step(5); }), 0, 'no frame is waiting'); assert.equal(await moving(), 'false,0,0,0');
+  await until(() => p.evaluate(() => sounds.going === 0), 5000, 'a sound is still going'); assert.equal(await p.evaluate(() => sounds.beds.size > 1 && [...sounds.beds.values()].every(v => v === 0)), true);
   await p.context().close();
 }
 
