@@ -1,5 +1,5 @@
 import { World, RING, TOOLS, COLS, ROWS, W, BENCH, CAN, DT, R, misfit, away, heading, pieces } from './sim.js';
-import { Painter, icon, VIEW, MIDDLE } from './draw.js';
+import { Painter, icon, VIEW, MIDDLE, PICKED } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
@@ -285,7 +285,7 @@ function dress() { // everything outside the canvas
       b.append(pic, name);
       return b;
     }));
-    drawer.scrollLeft = 0;
+    drawer.scrollLeft = 0; makeReady();
   }
   for (const b of drawer.children) {
     const n = mode === 'free' ? 1 : left(b.dataset.k) - !!(drag?.fresh && drag.t.k === b.dataset.k), name = NAME[b.dataset.k];
@@ -316,6 +316,14 @@ function dress() { // everything outside the canvas
   $('got').replaceChildren(...washersRow(best ?? 0));
   $('got').hidden = mode === 'free'; $('got').setAttribute('aria-label', `${bits(best ?? 0)} of 3 washers`);
   poke();
+}
+// What the first drag of each tool in the drawer will need, one tool at a time, whenever there's nothing else to do.
+const idle = window.requestIdleCallback ?? (f => setTimeout(f, 60)); // Safari hasn't got it
+let readying = 0;
+function makeReady() {
+  const mine = ++readying, list = [...$('drawer').children].map(b => take(b.dataset.k, b.dataset.s));
+  const next = () => { if (mine !== readying || !list.length) return; if (drag || world) { setTimeout(next, 400); return; } painter.prepare(list.shift()); idle(next); };
+  idle(next);
 }
 // When there's more in the drawer than fits, the last one in sight is cut in half, so nobody takes it for a full drawer,
 // and the side with more fades.
@@ -805,7 +813,7 @@ $('share').addEventListener('click', e => send(id === 'guest' ? 'A wall in Hang 
 let ticking = false, then = 0;
 function poke() { if (!ticking) { ticking = true; then = 0; requestAnimationFrame(tick); } }
 function tick(now) {
-  const dt = then ? Math.min(0.05, (now - then) / 1000) : 1 / 60;
+  const dt = then ? Math.min(0.1, (now - then) / 1000) : 1 / 60; // down to ten frames a second it keeps real time
   then = now;
   const busy = advance(dt);
   paint(now / 1000);
@@ -816,7 +824,7 @@ function advance(dt) {
   const now = snd.now();
   rolled = 0;
   if (world && (phase === 'run' || mode === 'free')) {
-    busy = true; acc = Math.min(acc + dt, 0.1); late = Math.max(dt, late - dt * 0.01);
+    busy = true; acc = Math.min(acc + dt, 0.1 + DT); late = Math.max(dt, late - dt * 0.01);
     while (acc >= DT) {
       acc -= DT; due = now + late - acc;
       if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
@@ -842,20 +850,24 @@ function advance(dt) {
     if ((loose.t += dt) > 1) loose = null; else busy = true;
   }
   if (back) { if ((back.done += dt / 0.16) >= 1) back = null; else busy = true; }
-  for (const [t, j] of jig) { const [pull, drag] = SPRING[j.on]; j.v += (-j.a * pull - j.v * drag) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(t); else busy = true; }
-  if (hop > 0 && (hop -= dt) <= 0) { hop = 0; canV += 1.3 * Math.sign(canV || 1); }
-  canV += (-canJig * 700 - canV * 13) * dt; canJig += canV * dt;
-  if (Math.abs(canJig) + Math.abs(canV) * 0.03 < 0.002) canJig = canV = 0; else busy = true;
-  if (hop) busy = true;
+  // The springs would fly apart on long steps, so a long frame is taken in short ones.
+  for (let left = dt; left > 1e-6 && (jig.size || canJig || canV || hop); left -= 1 / 60) spring(Math.min(left, 1 / 60));
+  if (jig.size || canJig || canV || hop) busy = true;
   for (const f of flying) f.t += dt;
   flying = flying.filter(f => f.t < 0.5);
   return busy || flying.length > 0;
+}
+function spring(dt) {
+  for (const [t, j] of jig) { const [pull, drag] = SPRING[j.on]; j.v += (-j.a * pull - j.v * drag) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(t); }
+  if (hop > 0 && (hop -= dt) <= 0) { hop = 0; canV += 1.3 * Math.sign(canV || 1); }
+  canV += (-canJig * 700 - canV * 13) * dt; canJig += canV * dt;
+  if (Math.abs(canJig) + Math.abs(canV) * 0.03 < 0.002) canJig = canV = 0;
 }
 function paint(time) {
   const p = painter, running = !!world, fixed = board.fixed;
   p.background();
   for (const t of painted()) p.outline(t);
-  if (drag?.to && drag.moved && !drag.out) p.outline(drag.to, '#ffd35c', 0.07);
+  if (drag?.to && drag.moved && !drag.out) p.outline(drag.to, PICKED);
   const line = running && mode !== 'free' ? trail : chalk;
   if (older) p.trail(older, { alpha: 0.28 }); // so what a change did can be seen
   if (line) p.trail(line, { alpha: running ? 0.45 : 0.85 });
@@ -871,7 +883,7 @@ function paint(time) {
     if (i < fixed.length) p.taped(t);
   });
   if (sel && !drag?.moved && phase !== 'won') {
-    p.outline(sel, '#ffd35c', 0.07, { jig: jig.get(sel)?.a });
+    p.outline(sel, PICKED, { jig: jig.get(sel)?.a });
     const h = handleOf(sel);
     if (h) handle(...h, sel);
   }
@@ -994,7 +1006,8 @@ $('menu').addEventListener('click', open);
 function fit() {
   const s = $('stage'), cs = getComputedStyle(s), px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   const app = getComputedStyle($('app')), room = $('app').clientWidth - parseFloat(app.paddingLeft) - parseFloat(app.paddingRight) - $('chest').offsetWidth - 3 * parseFloat(app.columnGap);
-  painter.resize(wideLayout.matches ? room : s.clientWidth - px, s.clientHeight - py);
+  const k = painter.k; painter.resize(wideLayout.matches ? room : s.clientWidth - px, s.clientHeight - py);
+  if (painter.k !== k) makeReady();
   if (board) { lay(); paint(performance.now() / 1000); }
 }
 new ResizeObserver(fit).observe($('stage'));

@@ -3,6 +3,10 @@ import { W, BENCH, COLS, ROWS, R, START_Y, CAN, BLOW, WRENCH_LEN, TOOLS, heading
 
 export const VIEW = { x: -0.42, y: -1.3, w: W + 0.84, h: BENCH + 1.3 + 0.62 };
 const TAU = Math.PI * 2;
+// The lines that go round a tool: colour, width, and whether it's broken. Where one won't go the line is red with dark under
+// it, and broken, so it doesn't take red to see it.
+const CHALK = ['#f7f2df', 0.075, false], WRONG = [['#3a0a04', 0.17, true], ['#ff5a3c', 0.1, true]];
+export const PICKED = ['#ffd35c', 0.07, false];
 const INK = '#1d3431';
 
 // ---- Tool art, each in its own frame (see TOOLS in sim.js for where the solid parts are) ---------------------------
@@ -226,7 +230,7 @@ export class Painter {
     c.globalAlpha = 0.42 * alpha; put(this.sprite(t, 'shadow'), 0.13 + lift, 0.2 + lift * 1.4);
     c.globalAlpha = bad ? 0.6 : alpha; put(this.sprite(t), 0, 0);
     c.globalAlpha = 1;
-    if (bad) { this.outline(t, '#3a0a04', 0.17, { x, y, jig, dashed: true }); this.outline(t, '#ff5a3c', 0.1, { x, y, jig, dashed: true }); } // won't go there: dashed, and dark under the red, so it doesn't take red to see it
+    if (bad) for (const look of WRONG) this.outline(t, look, { x, y, jig });
     c.globalAlpha = 1;
     if (hooks && t.k !== 'shelf' && t.k !== 'plate') {
       this.hook(x, y);
@@ -253,7 +257,7 @@ export class Painter {
     c.beginPath(); c.arc(x - 0.015, y - 0.04, 0.03, 0, TAU); c.fillStyle = '#fff2c4'; c.fill();
   }
   // The marker line round a tool's place, like a real shop wall.
-  outline(t, colour = '#f7f2df', wide = 0.075, { x = t.c + 0.5, y = t.row + 0.5, jig = 0, dashed = false } = {}) {
+  line(t, colour, wide, dashed) {
     const gap = 0.1, key = `line/${t.k}/${t.f ? 1 : ''}/${t.s ?? ''}/${t.w ?? ''}/${colour}/${wide}/${dashed}`;
     let s = this.sprites.get(key);
     if (!s) {
@@ -267,9 +271,14 @@ export class Painter {
       }
       this.sprites.set(key, s = { cv, x0: body.x0 - pad, y0: body.y0 - pad, w, h });
     }
-    const c = this.c, [ux, uy] = heading(t);
+    return s;
+  }
+  outline(t, look = CHALK, { x = t.c + 0.5, y = t.row + 0.5, jig = 0 } = {}) {
+    const s = this.line(t, ...look), c = this.c, [ux, uy] = heading(t);
     c.save(); c.translate(x, y); c.rotate(Math.atan2(uy, ux) + jig); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
   }
+  // Everything that dragging a tool like this one needs. Drawn for the first time in the middle of a drag, it held the drag up.
+  prepare(t) { this.sprite(t); this.sprite(t, 'shadow'); for (const look of [PICKED, ...WRONG]) this.line(t, ...look); }
   around(x, y, w, h) { rr(this.c, x, y, w, h, 0.16); this.c.strokeStyle = '#ffd35c'; this.c.lineWidth = 0.07; this.c.stroke(); } // the tin or the can, when it's the one the keys move
   taped(t) { // a strip of masking tape: this one was here already
     if (t.k === 'plate' || t.k === 'shelf') return;

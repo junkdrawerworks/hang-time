@@ -708,8 +708,18 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   // The line of a good place is whole, and about half of a bad one's is gaps, whatever the tool.
   await p.evaluate(() => { hangTime.openFree(); hangTime.hang([1, 3, 5, 7, 9, 11].flatMap(row => [1, 3, 5, 7, 9].map(c => ({ k: 'tape', c, row, r: 0, f: 0 })))); }); await hand.reach(await hand.middle('#drawer button'), await hand.at(5.5, 8)); await redrawn(p);
   const lines = () => p.evaluate(() => [...hangTime.painter.sprites].filter(([key]) => key.startsWith('line/')).map(([key]) => key).join(' ')); assert.match(await lines(), /line\/wrench\/[^ ]*#ff5a3c\/0.1\/true/); await hand.send('touchCancel');
-  const share = await p.evaluate(() => ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map(k => { const P = hangTime.painter, inked = dashed => { P.outline({ k, c: 5, row: 7, r: 0, f: 0 }, '#ff5a3c', 0.1, { dashed }); const c = [...P.sprites].findLast(([key]) => key.startsWith(`line/${k}/`) && key.endsWith(`#ff5a3c/0.1/${dashed}`))[1].cv, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++; return n; }; return inked(true) / inked(false); }));
+  const share = await p.evaluate(() => ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map(k => { const P = hangTime.painter, inked = dashed => { P.outline({ k, c: 5, row: 7, r: 0, f: 0 }, ['#ff5a3c', 0.1, dashed]); const c = [...P.sprites].findLast(([key]) => key.startsWith(`line/${k}/`) && key.endsWith(`#ff5a3c/0.1/${dashed}`))[1].cv, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++; return n; }; return inked(true) / inked(false); }));
   assert.ok(share.every(x => x > 0.35 && x < 0.65), `${share}`);
+  await p.context().close();
+}
+
+// On a phone that manages ten frames a second, a run takes as long as it does anywhere, and nothing that rocks shakes itself
+// to pieces. What the first drag of each tool needs is drawn before anybody drags one.
+{
+  const p = await visit({ at: 57, got: { 1: 7 }, met: { wrench: 1, hammer: 1 } }, { before: byHand, deviceScaleFactor: 1 });
+  const [quick, slow] = await p.evaluate(() => [1000 / 60, 100].map(ms => { hangTime.openBoard(57); hangTime.hang(hangTime.state.board.sol); hangTime.press(); return run(ms) * ms / 1000; })); assert.ok(Math.abs(quick - slow) < 0.25, `${quick} s and ${slow} s`);
+  const swings = await p.evaluate(() => { const all = []; for (let i = 0; i < 30; i++) { step(1, 100); all.push(hangTime.state.moving.split(',')); } return all; }); assert.ok(swings.every(([, , , can]) => Math.abs(+can) < 0.2), JSON.stringify(swings.slice(0, 6))); assert.equal(swings.at(-1).join(), 'false,0,0,0');
+  await p.evaluate(() => hangTime.openBoard(70)); await until(() => p.evaluate(() => { const keys = [...hangTime.painter.sprites.keys()]; return hangTime.state.board.bag.every(k => ['shadow/', 'line/'].every(x => keys.some(key => key.startsWith(x + k + '/')))); }), 5000, 'the drawer’s tools aren’t ready to be dragged');
   await p.context().close();
 }
 
