@@ -95,7 +95,19 @@ const furthest = () => Math.max(0, ...Object.keys(save.got).filter(k => /^\d+$/.
 function lastBoard() { const n = Math.min(BOARDS.length, save.last ?? furthest() + 1); return isDone(n) && n < BOARDS.length && !isDone(n + 1) ? n + 1 : n; }
 const isOpen = n => n <= furthest() + 3 || CHAPTERS.some(c => c.from === n);
 
-function say(text) { $('say').textContent = text; if (text) announce(text); }
+function say(text) { $('say').textContent = text; fitWords(); if (text) announce(text); }
+// The strip under the wall has one height, so that the wall never moves. Words that need more are set smaller, and where
+// that isn't enough the button beside them waits for the next ones.
+function fitWords() {
+  const e = $('say'), on = $('onward'), share = $('tellday'), quiet = !sel && phase === 'hang';
+  const over = () => { e.classList.remove('long'); for (let i = 0; i < 2; i++) { if (e.offsetHeight <= $('strip').clientHeight) return false; e.classList.add('long'); } return true; };
+  // A board that's done has a way on from it, whenever nothing else is happening there.
+  on.hidden = mode !== 'board' || !(isDone(id) || (misses >= 12 && nextOpen() && !learning())) || !quiet;
+  on.textContent = +id === BOARDS.length ? 'All boards' : 'Next board';
+  // The day's has Share, or for a while a box to copy from in its place, so it's the thing round it that comes and goes.
+  share.hidden = mode !== 'day' || !save.day[id]?.done || !quiet;
+  if (over() && !(on.hidden && share.hidden)) { on.hidden = share.hidden = true; over(); }
+}
 // What a screen reader is told, on a line of its own that's never seen: the words on screen give way to buttons, and where
 // a tool hangs is only in the picture.
 function announce(text) { const s = $('status'); s.textContent = s.textContent === text ? text + '\u00a0' : text; } // the same thing again is news too
@@ -130,12 +142,7 @@ function strip() {
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
-  // A board that's done has a way on from it, whenever nothing else is happening there.
-  $('onward').hidden = mode !== 'board' || !(isDone(id) || (misses >= 12 && nextOpen() && !learning())) || !!sel || phase !== 'hang';
-  $('onward').textContent = +id === BOARDS.length ? 'All boards' : 'Next board';
-  // The day's has Share, or for a while a box to copy from in its place, so it's the thing round it that comes and goes.
-  const shares = mode === 'day' && !!save.day[id]?.done && !sel && phase === 'hang';
-  $('tellday').hidden = !shares;
+  fitWords();
   for (const box of $('strip').querySelectorAll('[hidden] .copy')) box.dispatchEvent(new Event('blur')); // put away with its box still up: the button is back for the next time
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -1046,7 +1053,7 @@ function fit() {
   const app = getComputedStyle($('app')), room = $('app').clientWidth - parseFloat(app.paddingLeft) - parseFloat(app.paddingRight) - $('chest').offsetWidth - 3 * parseFloat(app.columnGap);
   const k = painter.k; painter.resize(wideLayout.matches ? room : s.clientWidth - px, s.clientHeight - py);
   if (painter.k !== k) makeReady();
-  if (board) { lay(); paint(performance.now() / 1000); }
+  if (board) { lay(); fitWords(); paint(performance.now() / 1000); }
 }
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);

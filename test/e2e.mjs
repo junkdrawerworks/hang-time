@@ -917,6 +917,34 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
+// The wall stays the size it is, and where it is, whatever stands in the strip under it. That used to grow with its words and
+// shrink again, and on a short phone the wall went with it, under the finger. The words keep inside the strip.
+{
+  const met = Object.fromEntries(['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map(k => [k, 1])), p = await visit({ at: 18, got: { 1: 7, 15: 7, 17: 7, 18: 3 }, met }, { before: byHand, deviceScaleFactor: 1 });
+  for (const [width, height] of [[375, 553], [320, 568]]) {
+    await p.setViewportSize({ width, height });
+    const { walls, spills, on, small } = await p.evaluate(() => {
+      const walls = {}, spills = [], el = id => document.getElementById(id), rect = id => el(id).getBoundingClientRect();
+      const look = what => { // what the strip holds, before the wall is measured again, and then the wall
+        const s = rect('strip'); for (const id of ['say', 'first']) { const w = rect(id); if (w.height && (w.top < s.top - 0.5 || w.bottom > s.bottom + 0.5)) spills.push(`${what}: ${el(id).textContent}`); }
+        dispatchEvent(new Event('resize')); const { x, y, width, height } = rect('wall'); (walls[[x, y, width, height].map(v => Math.round(v * 10) / 10).join()] ??= []).push(what);
+      };
+      const tap = q => document.querySelector(q).click();
+      delete hangTime.state.save.met.free; hangTime.state.save.free = ''; hangTime.openFree(); if (!el('first').offsetWidth) spills.push('no first words'); look('Free hang'); tap('#drip'); look('dropping'); tap('#drip'); tap('#drawer button'); look('hung in Free hang');
+      hangTime.openBoard(9); hangTime.hang([]); look('a greeting'); tap('#drawer button'); look('selected'); tap('#drop'); look('falling'); run(50); look('on the bench');
+      hangTime.openDay(); look('the day'); Object.assign(hangTime.state.save.day[hangTime.state.id], { done: true, got: 3, drops: 1 }); hangTime.openDay(); look('the day, done'); if (!rect('tellday').width) spills.push('no Share');
+      hangTime.openBoard(18); const b = hangTime.state.board; b.can = { x: b.can.x > 6 ? 2 : 10, y: 16.2 }; hangTime.hang(b.sol); delete hangTime.state.save.lines[18];
+      const on = [], small = []; for (let i = 1; i <= 12; i++) { hangTime.press(); run(50); look(`miss ${i}`); if (rect('onward').width) on.push(i); if (el('say').className) small.push(i); }
+      for (let n = 1; n <= 80; n++) { hangTime.openBoard(n); look(`board ${n}`); }
+      return { walls, spills, on, small };
+    });
+    assert.deepEqual(spills, [], `${width} by ${height}`); assert.equal(Object.keys(walls).length, 1, `${width} by ${height}: ${JSON.stringify(walls)}`);
+    // The way on from a board that's done waits where there's no room for it beside the words, and it's back with the next ones.
+    assert.deepEqual([on.includes(5), on.includes(6), small.includes(4), small.includes(5)], [width > 320, true, false, true], `${width} by ${height}: ${on} and ${small}`);
+  }
+  await p.context().close();
+}
+
 // At every size, upright and on its side: no button lies under something else, a finger gets about 44 px, and the card
 // holds what's in it and leaves the can in sight.
 {
