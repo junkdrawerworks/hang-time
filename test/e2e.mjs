@@ -335,6 +335,19 @@ const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !
   await p.context().close();
 }
 
+// The time between balls goes with a wall: kept, undone, and sent in a link, with the seconds beside the slider.
+{
+  const p = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00,w65404|' }), beat = () => p.evaluate(() => [document.getElementById('beat').value, document.getElementById('secs').textContent, hangTime.state.save[hangTime.state.id].split('|')[6]].join());
+  assert.equal(await beat(), '1.6,1.6 s,');
+  await p.locator('#beat').fill('0.9'); assert.equal(await beat(), '0.9,0.9 s,0.9');
+  await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await beat(), '0.9,0.9 s,0.9');
+  await p.locator('#beat').fill('2'); await p.tap('#undo'); assert.equal(await beat(), '0.9,0.9 s,0.9');
+  await follow(p, wallLink('5.5|2,16.2|||t4720,m8300||2.2')); assert.equal(await beat(), '2.2,2.2 s,2.2');
+  await follow(p, wallLink('5.5|2,16.2|||t4720,m8300|')); assert.equal(await beat(), '1.6,1.6 s,', 'a link from before keeps the usual time');
+  await p.evaluate(() => hangTime.openFree()); assert.equal(await beat(), '0.9,0.9 s,0.9');
+  await p.context().close();
+}
+
 // The chalk line before the last one stays up, until a run goes in.
 {
   const p = await visit({ at: 2, got: { 1: 7 } }), run = async () => { await p.evaluate(() => hangTime.press()); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); };

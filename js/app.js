@@ -132,10 +132,10 @@ function start(b) {
   putUp(save.up[id] ?? '');
   dress();
 }
-// The wall as a short string: only the tools on a board, and where the tin and the can are too in Free hang.
-const wall = () => mode === 'free' ? pack({ drop: board.drop, can: board.can, sol: up }) : up.map(packTool).join();
+// The wall as a short string: only the tools on a board, and in Free hang the tin, the can and the time it keeps too.
+const wall = () => mode === 'free' ? pack({ drop: board.drop, can: board.can, sol: up, beat: +$('beat').value }) : up.map(packTool).join();
 function putUp(code) { // hang what one of those says, as far as it fits
-  if (mode === 'free') { const b = unpack(code); board.drop = b.drop; board.can = b.can ?? board.can; up = fitting(b.sol, board, true); }
+  if (mode === 'free') { const b = unpack(code); board.drop = b.drop; board.can = b.can ?? board.can; $('beat').value = b.beat; showBeat(); up = fitting(b.sol, board, true); }
   else up = fitting(code.split(',').map(unpackTool), board);
   was = wall();
 }
@@ -158,7 +158,7 @@ function remember() {
 function step() { past.push(was); if (past.length > 200) past.shift(); ahead = []; }
 function store() { if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep(); }
 // Everything that changes the wall goes through remember(), so this takes back any of it: hanging, moving, swinging,
-// taking down and Clear, and in Free hang the tin and the can too.
+// taking down and Clear, and in Free hang the tin, the can and the time between balls too.
 function undo(back = true) {
   const [from, to] = back ? [past, ahead] : [ahead, past];
   if (drag || !from.length) return;
@@ -559,8 +559,11 @@ $('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSo
 // ---- Free hang ---------------------------------------------------------------------------------------------------
 
 $('drip').addEventListener('click', () => { snd.wake(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
+function showBeat() { const s = (+$('beat').value).toFixed(1); $('secs').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds'); }
+$('beat').addEventListener('input', showBeat);
+$('beat').addEventListener('change', () => { remember(); dress(); });
 $('clear').addEventListener('click', () => { if (up.length) { up = []; moved(); } });
-$('share').addEventListener('click', e => send(id === 'guest' ? 'A wall in Hang Time:' : 'A wall I hung in Hang Time:', SITE + '#w=' + encodeURIComponent(pack({ drop: board.drop, can: board.can, sol: up })), e.currentTarget));
+$('share').addEventListener('click', e => send(id === 'guest' ? 'A wall in Hang Time:' : 'A wall I hung in Hang Time:', SITE + '#w=' + encodeURIComponent(wall()), e.currentTarget));
 
 // ---- Every frame -------------------------------------------------------------------------------------------------
 

@@ -51,6 +51,13 @@ test('boards survive being packed', () => {
   for (const junk of ['', '|||||', 'x|y|z', '99|1,1||||', 'zzz', '5.5|3,16.2|||q1230,w9|', '%%%']) assert.doesNotThrow(() => unpack(junk));
   assert.equal(unpackTool('wzzz0'), null);
 });
+test('a wall is packed with the time it keeps, when that isn’t the usual one', () => {
+  const plain = '3.5|9,16.2|||w35d00,w65404|';
+  assert.equal(unpack(plain).beat, 1.6); assert.equal(pack({ ...unpack(plain), beat: 1.6 }), plain, 'the usual time leaves the string as it always was');
+  assert.equal(pack({ ...unpack(plain), beat: 0.9 }), plain + '|0.9'); assert.equal(unpack(plain + '|0.9').beat, 0.9); assert.equal(pack(unpack(plain + '|0.9')), plain + '|0.9');
+  for (let i = 4; i <= 24; i++) assert.equal(unpack(pack({ ...unpack(plain), beat: +(i / 10).toFixed(1) })).beat, +(i / 10).toFixed(1));
+  for (const [bad, beat] of [['', 1.6], ['x', 1.6], ['0', 1.6], ['NaN', 1.6], ['9', 2.4], ['-1', 0.4], ['0.01', 0.4], ['1e99', 2.4], ['1.44', 1.4], ['1.', 1]]) assert.equal(unpack(plain + '|' + bad).beat, beat, bad);
+});
 test('a save from the first release keeps its washers, and every board it still has as it was', () => {
   const text = readFileSync(new URL('./save-first-release.json', import.meta.url), 'utf8'), was = JSON.parse(text), now = read(text);
   assert.deepEqual(now.got, was.got, 'every washer');
