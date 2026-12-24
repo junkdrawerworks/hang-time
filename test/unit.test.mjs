@@ -8,6 +8,7 @@ import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
 import { read, fold, damaged, wins, firstWin } from '../js/save.js';
+import { inOrder } from '../tools/answer.mjs';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -26,6 +27,12 @@ test('no board does itself, and every tool in the answer matters', () => {
     assert.notEqual(run(b, []).state, 'can', name);
     if (b.sol.length > 1) b.sol.forEach((_, i) => assert.notEqual(run(b, b.sol.filter((_, j) => j !== i)).state, 'can', `${name} without tool ${i + 1}`));
   }
+});
+test('the outlines are painted in the order the ball meets the tools', () => {
+  for (const [name, code] of all) { const b = unpack(code); assert.deepEqual(inOrder(b).sol, b.sol, name); }
+  // A hammer that has swung away by the time the ball gets there, and a heat gun that's never touched, count from when they
+  // do something.
+  for (const [code, order] of [['8.5|3,16.2|w94e0|hw|wacb0,h75e0|a97b3d', 'h75e0,wacb0'], ['3.5|5.5,11.36|w16n0,e24i0,b5b003|gwe|e4760,w97a0,g18j0|336477', 'g18j0,w97a0,e4760']]) assert.equal(inOrder(unpack(code)).sol.map(packTool).join(), order);
 });
 test('everything in an answer fits, and so does everything already up', () => {
   for (const [name, code] of all) {

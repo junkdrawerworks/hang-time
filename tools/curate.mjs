@@ -5,9 +5,10 @@
 // only the new tool, then starts higher and ends higher than the chapter before.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { run, away, heading, misfit, TOOLS } from '../js/sim.js';
-import { pack, unpack } from '../js/code.js';
+import { run, heading, misfit, TOOLS } from '../js/sim.js';
+import { pack, unpack, packTool } from '../js/code.js';
 import { measure } from './player.mjs';
+import { inOrder } from './answer.mjs';
 
 // The ball stays below the top rail, so it's in sight all the way.
 const low = b => run(b, b.sol, { path: true, every: 1 }).trail.every(p => p[1] >= -0.58);
@@ -51,13 +52,6 @@ function nice(b) {
     + (b.proper - 1) * 3 - free * 0.35 + (board.can.y < 16 ? 1.1 : 0) - (b.clean > 0.9 ? 0.6 : 0);
 }
 const bagOf = b => [...b.board.bag].sort().join();
-
-// The hints go in the order the ball meets the tools.
-function inOrder(board) {
-  const trail = run(board, board.sol, { path: true }).trail;
-  const when = t => { let best = 1e9, near = 9; trail.forEach((p, i) => { const d = away(t, p[0], p[1]); if (d < 0.5 && best === 1e9) best = i; if (d < near) near = d; }); return best === 1e9 ? near * 1000 : best; };
-  return { ...board, sol: [...board.sol].sort((a, b) => when(a) - when(b)) };
-}
 
 const close = (t, u) => t.k === u.k && t.f === u.f && Math.abs(t.c - u.c) <= 1 && Math.abs(t.row - u.row) <= 1 && Math.min((t.r - u.r + 24) % 24, (u.r - t.r + 24) % 24) <= 2;
 // The same idea twice: the tin in the same place, near enough, and a tool in the same place too.
@@ -117,7 +111,9 @@ for (const c of PLAN) {
 if (boards.length !== chapters.at(-1).to) throw new Error(`${boards.length} boards for ${chapters.at(-1).to} places`);
 const packed = list => list.map(b => pack(inOrder(b.board))), js = codes => '[\n' + codes.map(c => `  '${c}',`).join('\n') + '\n]';
 // A save goes by board number, so it has to know which numbers have a different board from the one it was made with.
-const now = packed(boards), redone = now.flatMap((c, i) => (c === WAS[i] ? [] : [i + 1]));
+// The order of the outlines doesn't make it another board.
+const plain = code => { const b = unpack(code); return pack({ ...b, sol: [...b.sol].sort((t, u) => packTool(t) < packTool(u) ? -1 : 1) }); };
+const now = packed(boards), redone = now.flatMap((c, i) => (plain(c) === plain(WAS[i]) ? [] : [i + 1]));
 const SET = redone.length ? WAS_SET + 1 : WAS_SET, sets = redone.length ? { ...REDONE, [SET]: redone } : REDONE;
 writeFileSync(new URL('../js/boards.js', import.meta.url), `// Made by tools/mine.mjs and tools/curate.mjs. See js/code.js for how to read one.
 // SET goes up when a release changes any board, and REDONE has the numbers that changed in each. js/save.js needs them.

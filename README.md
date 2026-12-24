@@ -65,7 +65,7 @@ The boards only work if the ball does the same thing on every phone, so `js/sim.
 - `js/save.js`: what's kept between visits, how a save from an older release is read, and how two copies of the game that are open at once share it.
 - `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string.
 - `js/edge-guard.js`: keeps a drag near the side of a phone's screen from counting as Back.
-- `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above.
+- `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above. `tools/answer.mjs` plays an answer and says what its tools do, starting with the order the ball meets them in, which is the order the outlines come in.
 - `tools/tune.mjs`: finds a set of wrenches that ring in time, for Free hang to open with.
 - `test/`: the unit tests and the browser test. `physics.txt` is a fingerprint of where every answer ends up. If the physics changes, the boards need making again.
 - `fonts/`: Dela Gothic One and Barlow (SIL Open Font License), served from here so nothing loads from elsewhere.
