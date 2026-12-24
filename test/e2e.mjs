@@ -600,6 +600,26 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// The list keeps its bar in sight, starts at the top while the board they're on can be seen from there, and says why a tag
+// is shut.
+{
+  const done = n => Object.fromEntries([...Array(n).keys()].map(i => [i + 1, 7])), looks = p => p.evaluate(() => { const at = q => { const r = document.querySelector(q)?.getBoundingClientRect(); return !!r?.width && r.top >= 0 && r.bottom <= innerHeight; }; return { scrolled: Math.round(document.getElementById('sheet').scrollTop), here: at('.here'), close: at('.close'), today: at('.top .small') }; });
+  const p = await visit({ at: 13, got: done(12) }); await p.tap('#menu'); assert.deepEqual(await looks(p), { scrolled: 0, here: true, close: true, today: false });
+  const tag = n => p.locator('.tags button').nth(n - 1), line = n => tag(n).locator('xpath=../../p').innerText();
+  assert.equal(await tag(20).getAttribute('aria-label'), 'Board 20, not open yet'); const about = await line(20), top = async () => (await tag(20).boundingBox()).y;
+  await tag(20).scrollIntoViewIfNeeded(); await p.waitForTimeout(50); const y = await top(); await tag(20).tap({ force: true }); assert.equal(await line(20), 'Board 20 opens once you’ve done board\u00a017.'); assert.equal(await top(), y, 'the tags stay where they were'); assert.equal(await p.isVisible('#sheet'), true);
+  await tag(40).scrollIntoViewIfNeeded(); await tag(40).tap({ force: true }); assert.deepEqual([await line(20), await line(40)], [about, 'Board 40 opens once you’ve done board\u00a037.']);
+  await p.evaluate(() => { document.getElementById('sheet').scrollTop = 0; }); await p.tap('.note button'); await p.waitForFunction(() => document.getElementById('sheet').scrollTop > 800); await p.waitForTimeout(700);
+  assert.equal(await p.evaluate(() => { const h = document.activeElement.getBoundingClientRect(); return document.activeElement.textContent === 'What’s in the drawer' && h.top >= document.querySelector('.top').getBoundingClientRect().bottom - 1 && h.top < innerHeight; }), true, 'the how-to, clear of the bar');
+  await p.context().close();
+  for (const [width, height] of [[390, 844], [320, 568], [844, 390], [1280, 800]]) {
+    const q = await visit({ at: 38, got: done(37) }, { viewport: { width, height } }); await q.tap('#menu'); const l = await looks(q); assert.ok(l.scrolled > 0); assert.deepEqual([l.here, l.close, l.today], [true, true, true], `${width} by ${height}`);
+    await q.tap('.close'); assert.equal(await q.isVisible('#sheet'), false); await q.tap('#menu'); await q.tap('.top .small >> text=Free hang'); assert.deepEqual([await q.isVisible('#sheet'), await q.evaluate(() => hangTime.state.mode)], [false, 'free']);
+    await q.tap('#menu'); assert.deepEqual([(await looks(q)).scrolled, await q.isVisible('.top .small')], [0, false]);
+    await q.context().close();
+  }
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });

@@ -735,37 +735,49 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 function fill() {
   const page = $('page');
   page.replaceChildren();
-  const top = el('div', 'top', `<h1>Hang Time</h1><button type="button" class="close" aria-label="Back to the wall">${X}</button>`);
-  top.querySelector('button').addEventListener('click', shut);
+  const go = f => () => { mark('board'); f(); shut(); };
+  // The bar stays in sight. Once the two cards have gone off the top, they're two small buttons on it.
+  const top = el('div', 'top', `<h1>Hang Time</h1><button type="button" class="small" aria-label="Today’s board">Today</button><button type="button" class="small">Free hang</button><button type="button" class="close" aria-label="Back to the wall">${X}</button>`), [day, free] = top.querySelectorAll('.small');
+  top.querySelector('.close').addEventListener('click', shut); day.addEventListener('click', go(openDay)); free.addEventListener('click', go(() => openFree()));
   const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = lastBoard();
-  const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { mark('board'); f(); shut(); }); modes.append(b); };
+  const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', go(f)); modes.append(b); };
   if (mode !== 'board') card(`Board ${here}`, save.last || furthest() ? 'Carry on where you were.' : 'The first one. Start here.', () => openBoard(here));
   card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done${d.drops ? ` in ${plural(d.drops, 'drop')}` : ''}${run > 1 ? `, ${run} days running` : ''}.` : run > 1 ? `${run} days running. Today’s is waiting.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
   if (unpack(save.guest)?.sol.length) card('The wall you were sent', 'It came in a link. Change what you like: yours is still in Free hang.', () => openFree('guest'));
-  page.append(top, modes);
+  const note = el('section', 'wall note', '<button type="button">How to hang and swing things</button>');
+  if (furthest() + 3 < BOARDS.length) note.prepend(el('p', '', 'The next three boards are always open, and so is the first of every chapter.'));
+  page.append(top, modes, note);
+  let told = null; // the line that says when a shut one opens
   for (const c of CHAPTERS) {
-    const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags');
-    h.textContent = c.name; p.textContent = c.kinds.map(k => DOES[k]).join(' ') || c.about;
+    const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags'), about = c.kinds.map(k => DOES[k]).join(' ') || c.about;
+    h.textContent = c.name; p.textContent = about; p.setAttribute('role', 'status');
+    const tell = n => { told?.(); told = () => { p.textContent = about; p.className = ''; }; p.className = 'told'; p.style.minHeight = p.getBoundingClientRect().height + 'px'; p.textContent = `Board ${n} opens once you’ve done board\u00a0${n - 3}.`; p.scrollIntoView({ block: 'nearest' }); }; // in place of what the tool does, so nothing moves
     for (let n = c.from; n <= c.to; n++) {
       const b = el('button'), got = save.got[n]; b.type = 'button'; b.append(String(n));
       const dots = el('em'); for (let i = 0; i < 3; i++) dots.append(el('i', got !== undefined && i < bits(got) ? 'has' : '')); b.append(dots);
       b.classList.toggle('done', got !== undefined); b.classList.toggle('here', here === n); if (here === n) b.setAttribute('aria-current', 'true');
-      b.disabled = !isOpen(n);
+      if (!isOpen(n)) b.setAttribute('aria-disabled', 'true');
       b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers${save.won[n] ? `, first time on drop ${save.won[n]}` : ''}` : isOpen(n) ? '' : ', not open yet'}`);
-      b.addEventListener('click', () => { mark('board'); openBoard(n); shut(); });
+      b.addEventListener('click', isOpen(n) ? go(() => openBoard(n)) : () => tell(n));
       g.append(b);
     }
     s.append(h, p, g); page.append(s);
   }
-  const help = el('section', 'wall', '<h2>What’s in the drawer</h2><p>Drag a tool onto the wall. Tap it to select it, then swing it by the yellow handle or tap it again. Drop as often as you like.</p>'), ul = el('ul', 'kinds');
+  const help = el('section', 'wall', '<h2>What’s in the drawer</h2><p>Drag a tool onto the wall. Tap it to select it, then swing it by the yellow handle or tap it again. Drop as often as you like.</p><p class="keys">On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down. Esc puts back whatever you’re dragging. H paints an outline and M is the sound. Ctrl+Z (or Cmd+Z) undoes, and with Shift it does it again.</p>'), ul = el('ul', 'kinds');
   for (const k of Object.keys(NAME)) { const li = el('li'), t = el('div'); t.innerHTML = '<b></b> '; t.firstChild.textContent = NAME[k] + '.'; t.append(DOES[k]); li.append(icon({ k }, 54, 46), t); ul.append(li); }
   help.append(ul); page.append(help);
+  note.querySelector('button').addEventListener('click', () => { const h = help.querySelector('h2'); h.tabIndex = -1; h.focus({ preventScroll: true }); help.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); });
   page.append(el('footer', 'jd-foot', '<a href="https://junkdrawer.works/">Part of junkdrawer.works</a> <span aria-hidden="true">·</span> <a href="https://junkdrawer.works/privacy.html">Privacy</a>'));
 }
+function bar() { // how the bar at the top of the list stands: over what has gone under it, and past the cards or not
+  const top = $('page').querySelector('.top'), modes = $('page').querySelector('.modes');
+  top?.classList.toggle('over', $('sheet').scrollTop > 4); top?.classList.toggle('past', modes.getBoundingClientRect().bottom < top.getBoundingClientRect().bottom);
+}
+$('sheet').addEventListener('scroll', bar, { passive: true });
 function refill() { // the list, if it's open, with what has changed since
   if ($('sheet').hidden) return;
-  const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; $('page').querySelector('.close').focus({ preventScroll: true });
+  const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; bar(); $('page').querySelector('.close').focus({ preventScroll: true });
 }
 let guard = null;
 function open() {
@@ -773,7 +785,9 @@ function open() {
   callOff(); halt(); dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   if (mode === 'free') { world = null; snd.quiet(); } // or the balls would go on ringing behind it
   fill(); $('sheet').hidden = false; $('sheet').scrollTop = 0;
-  if (mode === 'board' && furthest() >= 6) $('page').querySelector('.here')?.scrollIntoView({ block: 'center' }); // from anywhere else, the first card goes back to it
+  const here = mode === 'board' && $('page').querySelector('.here'); // from anywhere else, the first card goes back to it
+  if (here && furthest() >= 6 && here.getBoundingClientRect().bottom > innerHeight - 8) here.scrollIntoView({ block: 'center' });
+  bar();
   $('app').inert = true;
   try { if (history.state?.__edgeGuard && guard.adopt()) history.replaceState({ sheet: 1 }, ''); else history.pushState({ sheet: 1 }, ''); } catch { /* no history in here */ }
   $('page').querySelector('.close').focus({ preventScroll: true });
