@@ -549,6 +549,22 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// Every kind of tool is introduced by name, one at a time, and a chapter's first board always shows off its own.
+{
+  const p = await visit(), say = () => p.locator('#say').innerText(), met = () => p.evaluate(() => Object.keys(hangTime.state.save.met).sort().join());
+  const miss = async () => { await p.evaluate(() => { hangTime.hang([]); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); return say(); };
+  await p.clock.setFixedTime(new Date('2026-12-28T10:00:00')); await p.evaluate(() => hangTime.openDay()); assert.deepEqual(await p.evaluate(() => [...hangTime.state.board.bag]), ['gun', 'funnel', 'tape']);
+  assert.equal(await say(), 'Heat gun. Blows the ball the way it’s pointing.'); assert.equal(await met(), 'gun,wrench', 'the wrench by board 1');
+  assert.match(await miss(), /^Funnel\. Catches wide/); assert.match(await miss(), /^Tape\. There’s a spring in it/); assert.match(await miss(), /^On the bench, \d+ holes left of the can\.$/);
+  const open = async n => { await p.evaluate(n => hangTime.openBoard(n), n); return say(); };
+  assert.match(await open(27), /^Tape\. There’s a spring/, 'though it has been met'); await p.evaluate(() => { hangTime.state.save.got[27] = 7; }); assert.match(await open(27), /^You’ve done/);
+  // What's fixed there, and by what.
+  await p.evaluate(() => { for (const k of ['saw', 'magnet', 'elbow', 'hammer']) hangTime.state.save.met[k] = 1; });
+  assert.deepEqual([await open(8), await open(10), await open(12), await open(15), await open(5)], ['Two tools to hang. The plate stays put.', 'One tool to hang. The plates stay put.', 'One tool to hang. The taped ones stay put.', 'Two tools to hang.', 'Two tools to hang.']);
+  await open(8); const [x, y] = await p.evaluate(() => { const t = hangTime.state.board.fixed[0]; return [t.c + 0.5, t.row + 0.5]; }), hand = await finger(p); await hand.tap(...await hand.at(x, y)); assert.equal(await say(), 'Leave the license plate. It’s screwed on.');
+  await p.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });

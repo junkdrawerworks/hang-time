@@ -203,17 +203,23 @@ function newDay() {
 // The first board, until it's done: whoever is on it may never have seen the game before.
 const learning = () => mode === 'board' && id === '1' && save.got[1] === undefined;
 const FOLLOW = 'Drag the wrench up onto its outline, then tap Drop.';
+// A kind of tool is described once, by name, the first time it turns up; two new ones on a board take turns.
+const unmet = () => board.bag.find(k => !save.met[k]);
+function introduce(k) { say(`${NAME[k]}. ${DOES[k]}`); save.met[k] = 1; }
 function greet() {
-  const fresh = board.bag.find(k => !save.met[k]);
+  // A chapter's first board is there to show its tool, so it says what that does until it's done.
+  const fresh = (mode === 'board' && CHAPTERS.find(c => c.from === +id)?.kinds[0]) || unmet();
   const got = mode === 'board' ? save.got[id] : undefined, missing = 3 - bits(got ?? 0);
   if (got !== undefined) say(missing ? `You’ve done this one. ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : 'You’ve done this one, washers and all.');
-  else if (learning()) say(FOLLOW);
+  else if (learning()) { say(FOLLOW); save.met.wrench = 1; }
   else if (id === '2') say('Pull the yellow handle, or tap the tool again, to swing it.');
-  else if (fresh) say(DOES[fresh]);
+  else if (fresh) introduce(fresh);
   else if (id === '3') say('Stuck? The dashed button up top paints an outline where a tool goes.');
   else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
-  else say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang${board.fixed.some(t => t.k !== 'shelf') ? '. The taped ones stay put.' : '.'}`);
-  for (const k of board.bag) save.met[k] = 1;
+  else {
+    const plates = board.fixed.filter(t => t.k === 'plate').length, taped = board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf');
+    say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang.${taped ? ' The taped ones stay put.' : plates ? ` The plate${plates > 1 ? 's stay' : ' stays'} put.` : ''}`);
+  }
   keep(); sayLost();
 }
 function sayAgain() { say('The chalk line is the run that worked.'); sayLost(); }
@@ -379,7 +385,7 @@ cv.addEventListener('pointerdown', e => {
   }
   const t = find(x, y, touch ? 0.45 : 0.2);
   if (t && board.fixed.includes(t)) {
-    sel = null; dress(); say(t.k === 'shelf' ? 'The shelf stays where it is.' : `Leave ${THE[t.k]}. It’s taped there.`); knock(board.fixed.indexOf(t), 5); snd.nope();
+    sel = null; dress(); say(t.k === 'shelf' ? 'The shelf stays where it is.' : `Leave ${THE[t.k]}. ${t.k === 'plate' ? 'It’s screwed on.' : 'It’s taped there.'}`); knock(board.fixed.indexOf(t), 5); snd.nope();
     return;
   }
   if (!t) { if (sel) { sel = null; dress(); } return; }
@@ -555,6 +561,7 @@ function done() { // the ball has stopped being interesting
   else if (state === 'stuck') { const last = lastHit(b); say(last === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : last ? `It’s sitting on ${THE[last]}.` : 'It isn’t going anywhere.'); }
   else if (rim) say('Off the can. So close.');
   else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
+  else if (unmet()) { introduce(unmet()); keep(); }
   else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${b.x < board.can.x ? 'left' : 'right'} of the can.`);
   dress();
 }
