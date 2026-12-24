@@ -270,7 +270,7 @@ export class Painter {
     c.fillStyle = '#3d3a30'; c.font = '700 .23px Barlow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LEAVE IT', 0, 0.015);
     c.restore();
   }
-  air(t, time, on) { // where a heat gun blows
+  air(t, time, on) { // where a heat gun blows. With the time standing still so does this, in the colour it has when it's on
     const c = this.c, [ux, uy] = heading(t);
     c.save(); c.translate(t.c + 0.5, t.row + 0.5); c.rotate(Math.atan2(uy, ux)); c.translate(BLOW.x, 0); c.lineCap = 'round';
     for (let i = 0; i < 7; i++) {

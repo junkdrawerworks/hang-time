@@ -573,6 +573,17 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// Somebody who has asked for less motion gets the ball and the hammers, and nothing that moves for show: once the ball is
+// in the can the picture is still, on a board with a heat gun and one with a magnet.
+for (const reducedMotion of ['reduce', 'no-preference']) {
+  const p = await visit({ at: 47, got: { 1: 7 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: byHand, reducedMotion }), still = reducedMotion === 'reduce';
+  for (const n of [47, 37]) {
+    const [first, then] = await p.evaluate(n => { hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); for (let i = 0; i < 900 && hangTime.state.balls[0].state !== 'can'; i++) step(); step(26); const look = () => document.getElementById('wall').toDataURL(), a = look(); step(6); return [a, look()]; }, n);
+    assert.equal(await p.evaluate(() => hangTime.state.phase), 'run'); assert.equal(first === then, still, `board ${n}, ${reducedMotion}`);
+  }
+  await p.context().close();
+}
+
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {

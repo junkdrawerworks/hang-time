@@ -9,7 +9,10 @@ import * as snd from './sound.js';
 
 const $ = id => document.getElementById(id);
 const SITE = 'https://hang-time.junkdrawer.works/';
+// Some people have asked their phone for less motion. The ball and the hammers move as ever, because they are the game.
+// Everything that only moves for show starts through show(), so nothing new can forget to ask.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const show = f => { if (!calm.matches) { f(); poke(); } };
 const wideLayout = matchMedia('(min-width: 620px) and (min-aspect-ratio: 11/10), (min-width: 540px) and (max-height: 400px)'); // the chest beside the board: css/app.css asks the same
 
 const NAME = { wrench: 'Wrench', saw: 'Handsaw', funnel: 'Funnel', elbow: 'Elbow', tape: 'Tape', magnet: 'Magnet', gun: 'Heat gun', hammer: 'Hammer' };
@@ -411,7 +414,7 @@ cv.addEventListener('pointerdown', e => {
   }
   const t = find(x, y, touch ? 0.45 : 0.2);
   if (t && board.fixed.includes(t)) {
-    sel = null; dress(); say(t.k === 'shelf' ? 'The shelf stays where it is.' : `Leave ${THE[t.k]}. ${t.k === 'plate' ? 'It’s screwed on.' : 'It’s taped there.'}`); knock(board.fixed.indexOf(t), 5); snd.nope();
+    sel = null; dress(); say(t.k === 'shelf' ? 'The shelf stays where it is.' : `Leave ${THE[t.k]}. ${t.k === 'plate' ? 'It’s screwed on.' : 'It’s taped there.'}`); knock(t, 5); snd.nope();
     return;
   }
   if (!t) { if (sel) { sel = null; dress(); } return; }
@@ -544,14 +547,14 @@ addEventListener('keydown', e => {
 // frame late. That's as long as the longest one lately, so that a tune keeps its time when the frames don't.
 let late = 0, due = 0; // due: how long until the step that's being worked out is heard
 function heard(kind, i, surface, speed, b) {
-  if (kind === 'washer') { snd.washer(bits(b.got) - 1, due); flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 }); return; }
-  if (kind === 'in') { snd.landed(b.got === 7, due); canV = 1.6 * Math.sign(b.vx || 1); return; }
+  if (kind === 'washer') { snd.washer(bits(b.got) - 1, due); show(() => flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 })); return; }
+  if (kind === 'in') { snd.landed(b.got === 7, due); show(() => { canV = 1.6 * Math.sign(b.vx || 1); }); return; }
   if (speed < 0.9) { const v = Math.hypot(b.vx, b.vy); if (v > rolled) { rolled = v; rolledOn = surface; } return; }
   snd.hit(kind === 'ball' ? kind : surface, speed, i >= 0 ? world.tools[i] : null, i, due);
-  if (i >= 0) knock(i, speed);
-  if (kind === 'can') { if (b.state === 'fall') rim = true; canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }
+  if (i >= 0) knock(world.tools[i], speed);
+  if (kind === 'can') { if (b.state === 'fall') rim = true; show(() => { canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }); }
 }
-function knock(i, speed) { if (calm.matches) return; const j = jig.get(i) ?? { a: 0, v: 0 }; j.v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); jig.set(i, j); poke(); }
+function knock(t, speed) { show(() => { const j = jig.get(t) ?? { a: 0, v: 0 }; j.v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); jig.set(t, j); }); }
 
 // Long bounces are the point of Free hang, so a ball gets longer there before it's called stuck.
 const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard, maxT: mode === 'free' ? 20 : undefined });
@@ -728,7 +731,7 @@ function advance(dt) {
       if (over > (ball.state === 'can' ? 0.85 : 0.6)) done();
     }
   }
-  for (const [i, j] of jig) { j.v += (-j.a * 900 - j.v * 16) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(i); else busy = true; }
+  for (const [t, j] of jig) { j.v += (-j.a * 900 - j.v * 16) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(t); else busy = true; }
   canV += (-canJig * 700 - canV * 13) * dt; canJig += canV * dt;
   if (Math.abs(canJig) + Math.abs(canV) * 0.03 < 0.002) canJig = canV = 0; else busy = true;
   for (const f of flying) f.t += dt;
@@ -743,7 +746,7 @@ function paint(time) {
   const line = running && mode !== 'free' ? trail : chalk;
   if (older) p.trail(older, { alpha: 0.28 }); // so what a change did can be seen
   if (line) p.trail(line, { alpha: running ? 0.45 : 0.85 });
-  for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, time, running); if (t.k === 'magnet') p.pull(t, time, running); }
+  for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, calm.matches ? 0 : time, running); if (t.k === 'magnet') p.pull(t, calm.matches ? 0 : time, running); }
   const shown = ball ?? null;
   board.washers.forEach(([x, y], i) => { const got = (shown ? shown.got : phase === 'won' ? lastGot : 0) >> i & 1; p.washer(x, y, { ghost: !!got }); });
   p.loose = running;
@@ -751,7 +754,7 @@ function paint(time) {
   [...fixed, ...up].forEach((t, i) => {
     if (t === drag?.t && drag.moved) return;
     const h = swung(i);
-    p.tool(t, { jig: jig.get(i)?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
+    p.tool(t, { jig: jig.get(t)?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
     if (i < fixed.length) p.taped(t);
   });
   p.loose = false;
