@@ -280,10 +280,10 @@ export class Painter {
   // Everything that dragging a tool like this one needs. Drawn for the first time in the middle of a drag, it held the drag up.
   prepare(t) { this.sprite(t); this.sprite(t, 'shadow'); for (const look of [PICKED, ...WRONG]) this.line(t, ...look); }
   around(x, y, w, h) { rr(this.c, x, y, w, h, 0.16); this.c.strokeStyle = '#ffd35c'; this.c.lineWidth = 0.07; this.c.stroke(); } // the tin or the can, when it's the one the keys move
-  taped(t) { // a strip of masking tape: this one was here already
+  taped(t, { dir = heading(t), jig = 0 } = {}) { // a strip of masking tape: this one was here already. It goes where the tool goes
     if (t.k === 'plate' || t.k === 'shelf') return;
-    const c = this.c, [ux, uy] = heading(t), m = t.f ? -1 : 1, [mx, my] = t.k === 'elbow' ? [0.42, -0.42] : t.k === 'magnet' ? [0, -0.02] : t.k === 'funnel' ? [0, 0.55] : t.k === 'hammer' ? [1.5, 0] : MIDDLE[t.k];
-    c.save(); c.translate(t.c + 0.5 + mx * ux - my * m * uy, t.row + 0.5 + mx * uy + my * m * ux); c.rotate(-0.5 + ((t.c * 5 + t.row) % 4) * 0.12);
+    const c = this.c, [ux, uy] = heading(t), round = Math.atan2(ux * dir[1] - uy * dir[0], ux * dir[0] + uy * dir[1]) + jig, m = t.f ? -1 : 1, [mx, my] = t.k === 'elbow' ? [0.42, -0.42] : t.k === 'magnet' ? [0, -0.02] : t.k === 'funnel' ? [0, 0.55] : t.k === 'hammer' ? [1.5, 0] : MIDDLE[t.k];
+    c.save(); c.translate(t.c + 0.5, t.row + 0.5); c.rotate(round); c.translate(mx * ux - my * m * uy, mx * uy + my * m * ux); c.rotate(-0.5 + ((t.c * 5 + t.row) % 4) * 0.12);
     c.fillStyle = 'rgba(10,30,28,.25)'; c.fillRect(-0.72, -0.12, 1.5, 0.36);
     c.beginPath(); c.moveTo(-0.75, -0.18); for (let i = 0; i <= 4; i++) c.lineTo(0.75 + (i % 2 ? 0.05 : 0), -0.18 + i * 0.09); for (let i = 4; i >= 0; i--) c.lineTo(-0.75 - (i % 2 ? 0.05 : 0), -0.18 + i * 0.09); c.closePath();
     c.fillStyle = 'rgba(240,224,180,.95)'; c.fill();

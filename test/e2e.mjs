@@ -894,6 +894,16 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
+// The tape on a hammer that was there already swings with it. It used to stay behind in the air.
+{
+  const p = await visit({ at: 69, got: { 68: 7 } }, { before: byHand }), tape = () => p.evaluate(() => { // how much of it there is halfway down the handle: where the hammer is now, and where it hung
+    const v = document.getElementById('wall'), k = v.width / 12.84, c = v.getContext('2d'), h = hangTime.state.world.hammers[0]; window.hung ??= [h.x, h.y];
+    return [[h.x, h.y], hung].map(([x, y]) => { const d = c.getImageData((h.px + 1.5 * x + 0.42 - 0.6) * k, (h.py + 1.5 * y + 1.3 - 0.6) * k, 1.2 * k, 1.2 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 240) + Math.abs(d[i + 1] - 224) + Math.abs(d[i + 2] - 180) < 20) n++; return n; });
+  });
+  await p.evaluate(() => { hangTime.press(); step(1); }); const [whole] = await tape(); await p.evaluate(() => step(45)); const [now, left] = await tape(); assert.ok(whole > 200 && now > whole * 0.8 && left < whole * 0.1, `${whole} on the handle, then ${now}, and ${left} left behind`);
+  await p.context().close();
+}
+
 // On a phone that manages ten frames a second, a run takes as long as it does anywhere, and nothing that rocks shakes itself
 // to pieces. What the first drag of each tool needs is drawn before anybody drags one.
 {

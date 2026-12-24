@@ -978,8 +978,9 @@ function paint(time) {
     if ((t === drag?.t && drag.moved) || t === back?.real) return;
     const h = swung(t);
     const j = jig.get(t);
-    p.tool(t, { jig: j?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), rests: t.k !== 'hammer' || !(running || j?.on === 'slow'), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
-    if (i < fixed.length) p.taped(t);
+    const how = { jig: j?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}) };
+    p.tool(t, { ...how, rests: t.k !== 'hammer' || !(running || j?.on === 'slow'), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
+    if (i < fixed.length) p.taped(t, how);
   });
   board.washers.forEach(([x, y], i) => { const got = (ball ? ball.got : phase === 'won' ? lastGot : 0) >> i & 1; p.washer(x, y, { ghost: !!got }); }); // in front of the tools: one behind a funnel couldn't be seen
   if (sel && !drag?.moved && phase !== 'won') {
