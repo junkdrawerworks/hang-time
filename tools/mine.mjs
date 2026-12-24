@@ -11,6 +11,7 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { run, misfit, pieces, RING, TOOLS, COLS, ROWS, BENCH, CAN, R, WASHER } from '../js/sim.js';
 import { pack } from '../js/code.js';
+import { partWins, proper } from './answer.mjs';
 
 const all = ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'];
 // must: what the board is about. more: what else may be in the drawer. n: how many tools. up: how many already hung.
@@ -102,10 +103,12 @@ function make(rnd, rec) {
   if (rec.afar && out.hits & 1) return null;
 
   // Every tool has to earn its place, and so should what's already up.
-  for (let i = 0; i < sol.length; i++) if (run(board, sol.filter((_, j) => j !== i)).state === 'can') return null;
+  if (partWins(board) || !proper(board)) return null;
   if (run(board, []).state === 'can') return null;
-  const idle = fixedTools.filter(t => t.k !== 'shelf' && run({ ...board, fixed: fixedTools.filter(x => x !== t) }, sol).state === 'can').length;
-  if (idle > 1) return null;
+  // One that the answer can do without is a red herring, and one of those is fine. One that does nothing at all isn't.
+  const bare = run(board, []), same = (a, b) => a.t === b.t && a.x === b.x, wo = t => ({ ...board, fixed: fixedTools.filter(x => x !== t) }), taped = fixedTools.filter(t => t.k !== 'shelf');
+  const idle = taped.filter(t => run(wo(t), sol).state === 'can').length;
+  if (idle > 1 || taped.some(t => same(run(wo(t), sol), out) && same(run(wo(t), []), bare))) return null;
 
   // Nudge the ball a hair each way. If that ruins it, the answer is luck.
   let steady = 0;

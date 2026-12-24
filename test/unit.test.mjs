@@ -8,7 +8,7 @@ import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
 import { read, fold, damaged, wins, firstWin } from '../js/save.js';
-import { inOrder } from '../tools/answer.mjs';
+import { inOrder, partWins, proper } from '../tools/answer.mjs';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -21,12 +21,17 @@ test('every board can be done with its own tools, washers and all', () => {
     assert.deepEqual([...b.bag].sort(), b.sol.map(t => t.k).sort(), name + ': the drawer');
   }
 });
-test('no board does itself, and every tool in the answer matters', () => {
+test('no board does itself, and no part of an answer does without the rest', () => {
   for (const [name, code] of all) {
     const b = unpack(code);
-    assert.notEqual(run(b, []).state, 'can', name);
-    if (b.sol.length > 1) b.sol.forEach((_, i) => assert.notEqual(run(b, b.sol.filter((_, j) => j !== i)).state, 'can', `${name} without tool ${i + 1}`));
+    assert.notEqual(run(b, []).state, 'can', name); assert.ok(!partWins(b), name);
+    b.sol.forEach((_, i) => assert.notEqual(run(b, b.sol.filter((_, j) => j !== i)).state, 'can', `${name} without tool ${i + 1}`));
   }
+  assert.ok(partWins(unpack('1.5|11,16.2|f2100|hhs|h4220,h2521,s1910|23497b')), 'two hammers that only undo each other');
+});
+test('the board that introduces a tool uses it for what it does', () => {
+  for (const c of CHAPTERS.filter(c => c.kinds.length)) assert.ok(proper(unpack(BOARDS[c.from - 1])), `board ${c.from}, ${c.name}`);
+  for (const [code, why] of [['4.5|1.5,16.2||e|e54i0|411319', 'off the outside of the pipe'], ['1.5|2.5,14.36|b2e003|m|m2500|14192b', 'onto the magnet']]) assert.ok(!proper(unpack(code)), why);
 });
 test('the outlines are painted in the order the ball meets the tools', () => {
   for (const [name, code] of all) { const b = unpack(code); assert.deepEqual(inOrder(b).sol, b.sol, name); }

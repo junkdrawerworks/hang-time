@@ -41,17 +41,18 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 
 ### Where the boards come from
 
-`tools/mine.mjs` plays first and makes the board afterwards. It drops a ball, hangs a tool in its way, sees where the ball goes now, hangs another, and puts the can where it ends up. It throws out answers that depend on a lucky bounce (the ball is nudged a few thousandths of a hole each way) and boards with a tool that doesn't matter. Then a careless player tries each one 1,500 times, which weeds out the ones anybody would get.
+`tools/mine.mjs` plays first and makes the board afterwards. It drops a ball, hangs a tool in its way, sees where the ball goes now, hangs another, and puts the can where it ends up. It throws out answers that depend on a lucky bounce (the ball is nudged a few thousandths of a hole each way), answers that some of their tools would manage without the rest, and boards that waste a tool: a pipe the ball never goes through, a magnet or a heat gun it only lands on, or something taped up that changes nothing. Then a careless player tries each one 1,500 times, which weeds out the ones anybody would get.
 
-How hard a board is comes from `tools/player.mjs`, a stand-in for a person. It hangs a tool where the ball goes, drops, changes one thing, and keeps what gets the ball nearer. `tools/measure.mjs` has it play every mined board twenty times, notes how many drops it needs, and throws out boards that go wrong some other way: an answer that sends the ball over the top of the frame, or washers you'd get for nothing. `tools/curate.mjs` picks the ones that ship and puts them in order by those drops, so each chapter starts easy and, on the whole, ends harder than the one before. A board is played a hundred times more before it goes in. The stand-in isn't a person, so its numbers only say which of two boards is harder.
+How hard a board is comes from `tools/player.mjs`, a stand-in for a person. It hangs a tool where the ball goes, drops, changes one thing, and keeps what gets the ball nearer. `tools/measure.mjs` has it play every mined board twenty times, notes how many drops it needs, and throws out boards that go wrong some other way: an answer that sends the ball over the top of the frame, or washers you'd get for nothing. `tools/curate.mjs` picks the ones that ship and puts them in order by those drops, so each chapter starts easy and, on the whole, ends harder than the one before. It's given the numbers to pick again and leaves every other board where it is, since somebody may be playing it. A board is played a hundred times more before it goes in, and in the last chapter one that a single tool can do in more than forty places stays out. The stand-in isn't a person, so its numbers only say which of two boards is harder.
 
 A save goes by board number. When a release changes a board, `tools/curate.mjs` adds its number to `REDONE` in `js/boards.js`, and `js/save.js` clears the old tools and outlines off it. The washers stay.
 
 ```sh
-node tools/mine.mjs tape 60   # look for boards for a chapter, for 60 seconds (the boards go in .mined/, which isn't in the repo)
-node tools/measure.mjs        # have the stand-in play the new ones
-node tools/curate.mjs         # pick, and write js/boards.js and js/daily.js
-npm test                      # says what to put in test/physics.txt and sw.js
+node tools/mine.mjs tape 60         # look for boards for a chapter, for 60 seconds (the boards go in .mined/, which isn't in the repo)
+node tools/measure.mjs              # have the stand-in play the new ones
+node tools/curate.mjs 30 31         # pick boards 30 and 31 again, and write js/boards.js and js/daily.js
+node tools/curate.mjs --days        # another board for each day whose answer wastes a tool
+npm test                            # says what to put in test/physics.txt and sw.js
 ```
 
 The boards only work if the ball does the same thing on every phone, so `js/sim.js` sticks to sums that every browser rounds the same way: no sines, no cosines, no random numbers. The angles come from pairs of peg holes instead.
@@ -65,7 +66,7 @@ The boards only work if the ball does the same thing on every phone, so `js/sim.
 - `js/save.js`: what's kept between visits, how a save from an older release is read, and how two copies of the game that are open at once share it.
 - `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string.
 - `js/edge-guard.js`: keeps a drag near the side of a phone's screen from counting as Back.
-- `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above. `tools/answer.mjs` plays an answer and says what its tools do, starting with the order the ball meets them in, which is the order the outlines come in.
+- `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above. `tools/answer.mjs` plays an answer and says what its tools do: the order the ball meets them in, which is the order the outlines come in, whether some would do without the rest, and whether a pipe is gone through.
 - `tools/tune.mjs`: finds a set of wrenches that ring in time, for Free hang to open with.
 - `test/`: the unit tests and the browser test. `physics.txt` is a fingerprint of where every answer ends up. If the physics changes, the boards need making again.
 - `fonts/`: Dela Gothic One and Barlow (SIL Open Font License), served from here so nothing loads from elsewhere.
