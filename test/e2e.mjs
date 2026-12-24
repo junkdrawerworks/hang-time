@@ -299,6 +299,15 @@ for (const [bad, id] of [['{"at":13,"got":null,"up":null,"lines":null,"drops":nu
   await p.context().close();
 }
 
+// What was won is kept twice: a save that lost its end, or that a tab of the first release has written over with what it knew,
+// opens with all of its washers and its days.
+for (const how of ['cut in half', 'written over']) {
+  const p = await visit(); for (const n of [1, 2, 3]) await win(p, n); await p.evaluate(() => hangTime.openDay()); await win(p); const was = await keptIn(p); assert.deepEqual(was.got, { 1: 7, 2: 7, 3: 7 });
+  await p.evaluate(([k, how]) => { const s = localStorage.getItem(k), { got, day, won, set, last, ...old } = JSON.parse(s); localStorage.setItem(k, how === 'cut in half' ? s.slice(0, s.length / 2) : JSON.stringify({ ...old, at: 2, got: { 1: 7 }, day: {} })); }, [KEY, how]);
+  await p.reload(); await p.waitForFunction(() => window.hangTime); const now = await keptIn(p); assert.deepEqual([now.got, now.won, now.day], [was.got, was.won, was.day], how);
+  await p.context().close();
+}
+
 // Where nothing can be kept, it plays, and says so once.
 for (const before of [() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; }, () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }); }]) {
   const p = await visit(null, { before });

@@ -3,7 +3,7 @@ import { Painter, icon, VIEW, MIDDLE, PICKED } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
-import { KEY, bits, read, fold, damaged, firstWin } from './save.js';
+import { KEY, COPY, bits, read, fold, damaged, wins, firstWin } from './save.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
 
@@ -32,23 +32,27 @@ const WONT = { off: 'It has to hang inside the frame.', hook: 'There’s no peg 
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
 // ---- What's kept (js/save.js says what each part is) -------------------------------------------------------------
-const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; /* not allowed to look */ } };
+const stored = (key = KEY) => { try { return localStorage.getItem(key); } catch { return null; /* not allowed to look */ } };
 const save = read(stored()), mine = new Map(); // mine: see fold()
 let seen = null;          // the stored text this page has already folded in, or wrote itself
+let copied = null;        // and the second copy of what's been won, the same way
 let keeping = true;       // whether the browser takes it
 let lost = '';            // 'say' once a win hasn't been kept, 'said' once they know
 function keep() {
-  const now = stored();
+  const now = stored(), copy = stored(COPY);
   if (now !== seen) {
     if (damaged(now)) try { localStorage.setItem(KEY + '.damaged', now); } catch { /* no room for it */ }
     fold(save, now, mine);
   }
+  if (copy !== copied) fold(save, copy);
   const text = JSON.stringify(save);
   try { localStorage.setItem(KEY, text); } catch { keeping = false; return; } // no room, or not allowed: play on
   keeping = true; seen = text;
+  const won = wins(save); if (won !== copy) try { localStorage.setItem(COPY, won); } catch { /* no room for it */ }
+  copied = won;
   for (const k of mine.keys()) mine.set(k, false);
 }
-keep(); // an older save goes back the way it was read
+keep(); // an older save goes back the way it was read, with whatever was won that isn't in it
 
 // ---- What's going on -------------------------------------------------------------------------------------------
 let mode = 'board';       // 'board', 'day' or 'free'

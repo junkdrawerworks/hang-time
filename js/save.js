@@ -10,10 +10,15 @@
 // day: date → done, drops (how many the first win took), got (the washers on the best run), best (which drop that was) and
 // lines (the outlines painted by then). There's an empty one from when the day's board is opened.
 //
+// What was won is kept a second time, under a key of its own (COPY): got, won and day, and the set they go with. The first
+// release doesn't know that key. A tab of it that's still open writes the whole save back as it first read it, and with
+// nothing newer open that would be the end of every board won since. It's also what's left when the save can't be read.
+// fold() takes it in like any other save, so it can only add.
+//
 // Something new in here needs a line in read(), which has to cope with anything, and a rule in fold().
 import { SET, REDONE } from './boards.js';
 
-export const KEY = 'hang-time.v1';
+export const KEY = 'hang-time.v1', COPY = KEY + '.won';
 export const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1); // how many washers
 const fresh = () => ({ set: SET, at: 1, got: {}, up: {}, lines: { 1: 1 }, drops: {}, won: {}, met: {}, day: {}, sound: true, free: '', guest: '' });
 const KNOWN = [...Object.keys(fresh()), 'last'];
@@ -45,6 +50,8 @@ export function read(text, set = SET, redone = REDONE) {
   save.set = Math.max(from, set);
   return save;
 }
+
+export const wins = ({ set, got, won, day }) => JSON.stringify({ set, got, won, day }); // what goes in the copy
 
 // Folds in what's stored now, which another copy of the game may have written since this page read it: the installed one
 // and a tab share it, and both stay open for days. Nothing that was won goes. What's hanging is as whoever moved it last

@@ -7,7 +7,7 @@ import { run, misfit, RING, TOOLS, World, W, R, BENCH, CAN, COLS, ROWS } from '.
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
-import { read, fold, damaged, firstWin } from '../js/save.js';
+import { read, fold, damaged, wins, firstWin } from '../js/save.js';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -131,6 +131,19 @@ test('an old copy left open can’t bring a remade board’s tools and outlines 
   const behind = read(JSON.stringify({ ...old, set: 2, won: { 3: 2 } }), 2, { 2: [2] });
   fold(behind, JSON.stringify(now), new Map([['3', true]]), 2, { 2: [2] });
   assert.deepEqual([behind.up, behind.lines, behind.drops, behind.won, behind.got, behind.set], [now.up, now.lines, now.drops, now.won, now.got, 3]);
+});
+test('the second copy of what was won gives it all back, and can only add', () => {
+  const day = { '2026-12-24': { done: true, drops: 3, got: 3, best: 3, lines: 0 }, '2026-12-25': {} }, full = read(JSON.stringify({ set: SET, at: 7, got: { 1: 7, 6: 3, 7: 0 }, won: { 6: 4, 7: 2 }, day, up: { 7: 'w46n0' }, drops: { 7: 5 }, lines: { 1: 1, 7: 2 } })), copy = wins(full);
+  // The save is gone, or can't be read.
+  for (const none of [null, '{"set":2,"got":{"1":7,']) { const s = read(none); fold(s, copy); assert.deepEqual([s.got, s.won, s.day, s.set, s.up, s.lines, s.at], [full.got, full.won, day, SET, {}, { 1: 1 }, 1]); }
+  // The first release has written back what it knew, and something has been won there since: both are there.
+  const old = read(JSON.stringify({ at: 5, got: { 1: 7, 2: 7, 6: 7 }, up: { 5: 'w46n0' }, drops: { 5: 2 }, day: { '2026-12-24': {} } })), was = structuredClone(old); fold(old, copy);
+  assert.deepEqual(old, { ...was, got: { 1: 7, 2: 7, 6: 7, 7: 0 }, won: full.won, day });
+  // A copy from before a board was remade: the washers count, and how many drops the old board took doesn't.
+  const later = read(null, SET + 1, { [SET + 1]: [7] }); fold(later, copy, undefined, SET + 1, { [SET + 1]: [7] }); assert.deepEqual([later.got, later.won, later.set], [full.got, { 6: 4 }, SET + 1]);
+  const first = read(null); fold(first, '{"set":1,"got":{"1":7,"20":7},"won":{"1":2,"20":9}}'); assert.deepEqual([first.got, first.won, first.set], [{ 1: 7, 20: 7 }, { 1: 2 }, SET]);
+  // Rubbish changes nothing.
+  for (const no of [null, '', 'x', '[]', '7', '{"set":2,"got":{"1":', '{"got":null,"won":3,"day":[]}', '{"got":{"3":"x"},"won":{"3":null},"day":{"x":7}}']) { const s = structuredClone(full); fold(s, no); assert.deepEqual(s, full, no); }
 });
 test('a damaged save opens with whatever in it is still good', () => {
   const good = { set: SET, at: 13, got: { 1: 7, 12: 3 }, up: { 13: 'w46n0' }, lines: { 1: 1 }, drops: { 1: 1, 13: 2 }, won: { 12: 4 }, met: { wrench: 1 }, day: { '2026-12-24': { done: true, drops: 3, got: 3 } }, sound: true, free: '3.5|9,16.2|||s4610|' };
