@@ -87,6 +87,20 @@ test('only a ball that’s getting nowhere is called stuck', () => {
   while (k.state === 'fall') w.step();
   assert.ok(w.t > 19.9 && w.t < 20.1, `${w.t} s`);
 });
+test('balls dropped close together don’t stand on each other', () => {
+  // Free hang at its fastest, with nothing hung: they all leave the tin at the same place, one after another.
+  for (const [beat, can] of [[0.4, null], [0.8, null], [0.4, { x: 3.5, y: BENCH }]]) {
+    const w = new World({ can, maxT: 20 }); let next = 0, most = 0;
+    while (w.t < 60) {
+      if (w.t >= next) { w.drop(3.5); next += beat; }
+      w.step();
+      for (const b of w.balls) assert.notEqual(b.state, 'stuck', `one stuck after ${w.t.toFixed(1)} s`);
+      w.balls = w.balls.filter(b => b.state === 'fall' || w.t - b.end < 1.1); // as js/app.js does
+      most = Math.max(most, w.balls.length);
+    }
+    assert.ok(most <= 8, `${most} balls at once, one every ${beat} s`);
+  }
+});
 test('nothing about the physics has moved since the boards were made', () => {
   // The exact resting place of every answer. If this changes, the boards need making again (tools/mine.mjs).
   const h = createHash('sha1');

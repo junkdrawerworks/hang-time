@@ -391,10 +391,14 @@ export class World {
     const n = this.balls.length;
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const a = this.balls[i], b = this.balls[j];
-      if (a.state === 'out' || b.state === 'out') continue;
+      if (a.state !== 'fall' || b.state !== 'fall') continue; // one that has landed is on its way out: nothing stands on it
       const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
       if (d2 >= 4 * R * R || d2 === 0) continue;
-      const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, push = (2 * R - d) / 2;
+      const d = Math.sqrt(d2), push = (2 * R - d) / 2;
+      let nx = dx / d, ny = dy / d;
+      // They all leave the tin at the same place, so one can land dead on top of another and stay there, a pole of
+      // them right up to the tin. Real ones never line up that well.
+      if (nx > -0.06 && nx < 0.06) { nx = j % 2 ? 0.06 : -0.06; const l = Math.sqrt(nx * nx + ny * ny); nx /= l; ny /= l; }
       a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
       const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       if (vn >= 0) continue;
