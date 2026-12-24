@@ -25,6 +25,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .tag { position: relative; background: #f1dfb2; color: var(--ink); font-family: var(--display); font-size: 14px; line-height: 1.1; padding: 7px 14px 6px 28px; white-space: nowrap; border-radius: 4px; clip-path: polygon(12px 0, 100% 0, 100% 100%, 12px 100%, 0 70%, 0 30%); text-align: left; }
 .tag::before { content: ''; position: absolute; left: 11px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px #c9a75d; }
 .tag small { display: block; font: 700 11px/1.1 Barlow, sans-serif; color: #6d5626; margin-top: 2px; }
+#fresh { display: inline-block; width: 8px; height: 8px; margin-left: 5px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 1.5px var(--ink); }
 .tag:hover { background: #fdeec6; }
 #got { display: flex; gap: 3px; }
 .w { width: 20px; height: 20px; display: block; }

@@ -7,6 +7,9 @@
 // numbered board they were on last, whatever is open. free: their own wall in
 // Free hang, packed (js/code.js). guest: the last one that came by link.
 //
+// day: date → done, drops (how many the first win took), got (the washers on the best run), best (which drop that was) and
+// lines (the outlines painted by then). There's an empty one from when the day's board is opened.
+//
 // Something new in here needs a line in read(), which has to cope with anything, and a rule in fold().
 import { SET, REDONE } from './boards.js';
 
@@ -31,7 +34,7 @@ export function read(text, set = SET, redone = REDONE) {
   const only = (k, ok) => { save[k] = isMap(save[k]) ? { ...save[k] } : {}; for (const n of Object.keys(save[k])) if (!ok(save[k][n])) delete save[k][n]; };
   for (const k of ['got', 'lines', 'drops', 'won']) only(k, isNumber);
   only('up', x => typeof x === 'string'); only('met', x => !!x); only('day', isMap);
-  for (const [n, d] of Object.entries(save.day)) { save.day[n] = { ...d }; for (const k of ['drops', 'got']) if (!isNumber(d[k])) delete save.day[n][k]; }
+  for (const [n, d] of Object.entries(save.day)) { save.day[n] = { ...d }; for (const k of ['drops', 'got', 'best', 'lines']) if (!isNumber(d[k])) delete save.day[n][k]; }
   for (const k of ['free', 'guest']) if (typeof save[k] !== 'string') save[k] = '';
   if (typeof save.sound !== 'boolean') save.sound = true;
   if (!['day', 'free', 'guest'].includes(save.at)) save.at = Math.max(1, Math.round(+save.at) || 1);
@@ -65,12 +68,13 @@ export function fold(save, text, mine = new Map(), set = SET, redone = REDONE) {
   if (save.last === undefined && other.last) save.last = other.last;
   for (const k of Object.keys(other)) if (!KNOWN.includes(k)) save[k] = other[k]; // a newer release's, kept for it
 }
-// One day's board, played in both: done if either did it, in the fewest drops, with the better run's washers.
+// One day's board, played in both: done if either did it, in the fewest drops, with the better run's washers and how that
+// run went.
 function oneDay(a, b) {
-  const best = bits(b.got) > bits(a.got) ? b : a, d = { ...a, ...b };
-  if (a.done || b.done) d.done = true;
+  const worth = d => (d.got === undefined ? -1 : bits(d.got) * 1e6 - (d.best ?? 1e5)), [top, low] = worth(b) > worth(a) ? [b, a] : [a, b], d = { ...low, ...top };
+  if (low.done) d.done = true;
   if (a.drops && b.drops) d.drops = Math.min(a.drops, b.drops);
-  if (best.got !== undefined) d.got = best.got;
+  if (top.got !== undefined) for (const k of ['best', 'lines']) if (top[k] === undefined) delete d[k];
   return d;
 }
 

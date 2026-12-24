@@ -360,6 +360,51 @@ const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !
   await q.context().close();
 }
 
+// The day's board, with the clock moved.
+{
+  const met = Object.fromEntries(['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map(k => [k, 1])), p = await visit({ at: 'day', last: 2, got: { 1: 7, 2: 7 }, met }, { permissions: ['clipboard-read', 'clipboard-write'] });
+  const clock = (day, time = '10:00') => p.clock.setFixedTime(new Date(`2027-01-${day}T${time}:00`));
+  const looked = () => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); const s = hangTime.state; return [s.mode, s.id, document.getElementById('say').textContent].join(' | '); });
+  const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n); // out of reach
+  const card = () => p.locator('#result p').innerText(), today = async () => { await p.tap('#menu'); const t = await p.locator('.card', { hasText: 'Today’s board' }).locator('span').innerText(); await p.tap('.close'); return t; };
+  const shared = async () => { await p.evaluate(() => navigator.clipboard.writeText('')); await p.tap('#result .big'); await p.waitForFunction(() => document.querySelector('#result .big').textContent === 'Copied'); return p.evaluate(() => navigator.clipboard.readText()); };
+  const site = '\nhttps://hang-time.junkdrawer.works/#day';
+  // What Share says: the drops and the washers are the same run's, or it says that they aren't. Outlines count if they
+  // were up by then.
+  await clock('05'); await p.evaluate(() => hangTime.openDay()); await spoil(1); await win(p);
+  assert.equal(await card(), 'First drop. There’s a new one tomorrow.'); assert.equal(await p.locator('#result .plain').innerText(), 'Try for more');
+  assert.equal(await shared(), 'Hang Time, Jan 5: 🟡🟡⚪ in 1 drop' + site);
+  await p.tap('#result .plain'); await p.evaluate(() => { hangTime.openDay(); hangTime.hang([]); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase === 'hang', null, { timeout: 25000 });
+  await p.tap('#hint'); await win(p); assert.equal(await shared(), 'Hang Time, Jan 5: in the can on drop 1, 🟡🟡🟡 on drop 3, with 1 outline' + site);
+  await clock('06'); await p.evaluate(() => hangTime.openDay()); await p.tap('#hint'); await p.tap('#hint'); await win(p);
+  assert.equal(await card(), 'First drop. 2 days running. There’s a new one tomorrow.'); assert.equal(await shared(), 'Hang Time, Jan 6: 🟡🟡🟡 in 1 drop, with 2 outlines' + site);
+  await p.evaluate(() => { hangTime.openDay(); }); await win(p); assert.match(await shared(), /🟡🟡🟡 in 1 drop, with 2 outlines/);
+  // Done, and left open past midnight: the next day's board, and the days so far while it's still to do.
+  await clock('07', '08:00'); assert.equal(await looked(), 'day | 2027-01-07 | Everyone gets this board today.');
+  assert.match(await today(), /January 7\. 2 days running\. Today’s is waiting\.$/);
+  // Not done: it stays, and says so, once. A win counts for its own day.
+  await clock('08', '00:10'); assert.equal(await looked(), 'day | 2027-01-07 | This is yesterday’s board. Today’s is in the list.');
+  await p.evaluate(() => hangTime.press()); await p.evaluate(() => hangTime.press()); assert.equal(await looked(), 'day | 2027-01-07 | ');
+  await win(p); assert.match(await card(), /^Drop 2\. 3 days running\. Today’s board is up\.$/); assert.equal(await p.locator('#result .plain').innerText(), 'Today’s board');
+  await p.tap('#result .plain'); assert.equal(await p.evaluate(() => hangTime.state.id), '2027-01-08');
+  // In the middle of a run, or two days on.
+  await p.evaluate(() => hangTime.press()); await clock('10'); assert.match(await looked(), /^day \| 2027-01-08 \| $/);
+  await p.evaluate(() => hangTime.press()); assert.equal(await looked(), 'day | 2027-01-08 | This is Jan 8’s board. Today’s is in the list.');
+  assert.match(await today(), /January 10\. A new one every day/);
+  // A dot on the tag from the third finished board, until the day's board has been opened.
+  const dot = () => p.isVisible('#fresh');
+  await p.evaluate(() => hangTime.openBoard(3)); assert.equal(await dot(), false, 'two boards done'); await win(p); assert.equal(await dot(), true);
+  await p.evaluate(() => hangTime.openBoard(4)); assert.equal(await dot(), true); await p.tap('#menu'); await p.tap('.card'); assert.deepEqual([await p.evaluate(() => hangTime.state.id), await dot()], ['2027-01-10', false]);
+  await p.evaluate(() => hangTime.openBoard(4)); await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await dot(), false);
+  await clock('11'); await looked(); assert.equal(await dot(), true, 'a new day');
+  // The address Share gives opens the day's board, on a first visit too.
+  await follow(p, '#day'); assert.deepEqual(await p.evaluate(() => [hangTime.state.id, location.hash]), ['2027-01-11', '']);
+  await p.context().close();
+  const q = await visit(null, { url: base + '#day' }); assert.equal(await q.evaluate(() => hangTime.state.mode), 'day');
+  await q.reload(); await q.waitForFunction(() => window.hangTime); await q.tap('#menu'); assert.match(await q.locator('.card').first().innerText(), /^Board 1\s+The first one\. Start here\.$/);
+  await q.context().close();
+}
+
 // The time between balls goes with a wall: kept, undone, and sent in a link, with the seconds beside the slider.
 {
   const p = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00,w65404|' }), beat = () => p.evaluate(() => [document.getElementById('beat').value, document.getElementById('secs').textContent, hangTime.state.save[hangTime.state.id].split('|')[6]].join());

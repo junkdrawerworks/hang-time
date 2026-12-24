@@ -64,7 +64,8 @@ let older = null;         // the chalk line of the run before the last one
 
 const cv = $('wall'), painter = new Painter(cv);
 
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => keyOf(new Date());
 const dayNo = key => Math.round((Date.parse(key + 'T00:00Z') - Date.parse(DAY_ONE + 'T00:00Z')) / 864e5);
 const dayName = (key, long) => new Date(key + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
 const chapterOf = n => CHAPTERS.find(c => n >= c.from && n <= c.to);
@@ -92,7 +93,7 @@ function openBoard(n) {
   greet();
 }
 function openDay() {
-  mode = 'day'; id = today(); save.at = 'day';
+  mode = 'day'; id = today(); save.at = 'day'; save.day[id] ??= {};
   start(unpack(DAILY[Math.max(0, dayNo(id)) % DAILY.length]));
   $('where').textContent = dayName(id);
   greet();
@@ -109,15 +110,17 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
   dress();
   if (whose === 'guest') tell('Somebody sent you this wall.' + (save.free ? ' Yours is still in Free hang.' : ''));
 }
-// A wall in a link. It never touches their own: it has a place of its own in the save, and stays there until the next one.
+// What an address can ask for. #day is today's board, from the text Share makes after it. #w=… is a wall, and it never touches
+// their own: it has a place of its own in the save, and stays there until the next one.
 function fromLink() {
-  const link = /^#w=(.*)/.exec(location.hash);
-  if (!link) return false;
+  const day = location.hash === '#day', link = /^#w=(.*)/.exec(location.hash);
+  if (!day && !link) return false;
   let code = '';
-  try { code = decodeURIComponent(link[1].replace(/%.?$/, '')); } catch { /* not one of ours */ }
+  if (link) try { code = decodeURIComponent(link[1].replace(/%.?$/, '')); } catch { /* not one of ours */ }
   if (!$('sheet').hidden) hide();
   const b = unpack(code);
-  if (b && fitting(b.sol, { ...b, fixed: [] }, true).length) {
+  if (day) openDay();
+  else if (b && fitting(b.sol, { ...b, fixed: [] }, true).length) {
     openFree('guest', code);
     if (code.split('|').length < 6) tell('That link was cut short, so some of this wall may be missing.');
   } else { openFree(); tell('That link was cut short, so here’s your own wall.'); }
@@ -178,8 +181,19 @@ function catchUp() {
   fold(save, now, mine); seen = now;
   const kept = mode === 'free' ? save[id] || was : save.up[id] ?? was;
   if (kept !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(kept); if (mode === 'free' && world) refit(); }
-  dress();
-  if (!$('sheet').hidden) { const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; $('page').querySelector('.close').focus({ preventScroll: true }); }
+  dress(); refill();
+}
+// A phone keeps an installed game open for days. When it's looked at again and the date has moved on, somebody who had
+// finished yesterday's board gets today's.
+let asOf = today();
+function newDay() {
+  if (today() === asOf || drag || phase === 'run') return;
+  asOf = today();
+  if (mode === 'day' && id < asOf) {
+    if (save.day[id]?.done) openDay();
+    else { dress(); tell(`This is ${dayNo(asOf) - dayNo(id) === 1 ? 'yesterday' : dayName(id)}’s board. Today’s is in the list.`); }
+  } else dress();
+  refill();
 }
 
 function greet() {
@@ -237,6 +251,7 @@ function dress() { // everything outside the canvas
     }
   }
   $('undo').disabled = !past.length;
+  $('fresh').hidden = Object.keys(save.got).length < 3 || !!save.day[today()];
   $('hint').disabled = mode === 'free' || phase === 'won';
   const best = mode === 'board' ? save.got[id] : save.day[id]?.got;
   $('got').replaceChildren(...(mode === 'free' ? [] : washersRow(best ?? 0)));
@@ -509,14 +524,16 @@ function won(b) {
   if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
   else {
     const d = save.day[id] ?? {};
-    save.day[id] = { done: true, drops: d.drops ?? n, got: bits(got) >= bits(d.got ?? 0) ? got : d.got };
+    save.day[id] = { ...d, done: true, drops: d.drops ?? n };
+    if (d.got === undefined || bits(got) > bits(d.got)) Object.assign(save.day[id], { got, best: n, lines: save.lines[id] ?? 0 });
   }
   keep(); dress();
   if (!keeping) lost ||= 'say';
   const last = mode === 'board' && +id === BOARDS.length;
   const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
   const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (first ? ` First time: drop ${first}.` : '');
-  const more = mode === 'day' && run > 1 ? ` ${run} days running.` : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : '';
+  const late = mode === 'day' && id < today(); // it's gone midnight
+  const more = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : '';
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
   box.querySelector('h2').textContent = missing ? 'In the can.' : 'In the can, washers and all.';
@@ -524,13 +541,17 @@ function won(b) {
   box.querySelector('.row').append(...washersRow(got));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', f); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
-  if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
+  if (late && !missing) btn('Today’s board', 'plain', openDay);
+  else if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
   else btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); sayAgain(); });
   box.hidden = false;
   main.focus({ preventScroll: true });
 }
 function again() { phase = 'hang'; $('result').hidden = true; dress(); }
-function streak() { let n = 0; for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (!save.day[k]?.done) return n; n++; } }
+function streak() { // days running up to today, or to yesterday while today's is still to do
+  let n = 0;
+  for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { if (save.day[keyOf(d)]?.done) n++; else if (keyOf(d) !== today()) return n; }
+}
 
 async function send(text, url, button) {
   const all = text + '\n' + url;
@@ -541,9 +562,11 @@ async function send(text, url, button) {
     box.addEventListener('blur', () => box.replaceWith(button), { once: true });
   }
 }
+// People compare these, so the drops and the washers have to be the same run's, or say that they aren't.
 function shareDay(e) {
-  const d = save.day[id], got = bits(d.got);
-  send(`Hang Time, ${dayName(id)}: ${'🟡'.repeat(got)}${'⚪'.repeat(3 - got)} in ${plural(d.drops, 'drop')}`, SITE, e.currentTarget);
+  const d = save.day[id], got = bits(d.got), row = '🟡'.repeat(got) + '⚪'.repeat(3 - got), lines = d.lines ?? save.lines[id] ?? 0;
+  const how = d.best === d.drops ? `${row} in ${plural(d.drops, 'drop')}` : `in the can on drop ${d.drops}, ${row}${d.best ? ` on drop ${d.best}` : ''}`; // a day done before best was kept hasn't got one
+  send(`Hang Time, ${dayName(id)}: ${how}${lines ? `, with ${plural(lines, 'outline')}` : ''}`, SITE + '#day', e.currentTarget);
 }
 
 $('undo').addEventListener('click', () => { snd.wake(); undo(); });
@@ -664,7 +687,7 @@ function fill() {
   const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = lastBoard();
   const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { f(); shut(); }); modes.append(b); };
   if (mode !== 'board') card(`Board ${here}`, save.last || furthest() ? 'Carry on where you were.' : 'The first one. Start here.', () => openBoard(here));
-  card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done in ${plural(d.drops, 'drop')}${run > 1 ? `, ${run} days running` : ''}.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
+  card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done${d.drops ? ` in ${plural(d.drops, 'drop')}` : ''}${run > 1 ? `, ${run} days running` : ''}.` : run > 1 ? `${run} days running. Today’s is waiting.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
   if (unpack(save.guest)?.sol.length) card('The wall you were sent', 'It came in a link. Change what you like: yours is still in Free hang.', () => openFree('guest'));
   page.append(top, modes);
@@ -686,6 +709,10 @@ function fill() {
   for (const k of Object.keys(NAME)) { const li = el('li'), t = el('div'); t.innerHTML = '<b></b> '; t.firstChild.textContent = NAME[k] + '.'; t.append(DOES[k]); li.append(icon({ k }, 54, 46), t); ul.append(li); }
   help.append(ul); page.append(help);
   page.append(el('footer', 'jd-foot', '<a href="https://junkdrawer.works/">Part of junkdrawer.works</a> <span aria-hidden="true">·</span> <a href="https://junkdrawer.works/privacy.html">Privacy</a>'));
+}
+function refill() { // the list, if it's open, with what has changed since
+  if ($('sheet').hidden) return;
+  const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; $('page').querySelector('.close').focus({ preventScroll: true });
 }
 let guard = null;
 function open() {
@@ -711,7 +738,9 @@ function fit() {
 }
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } else catchUp(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } else lookedAt(); });
+addEventListener('pageshow', lookedAt); addEventListener('focus', lookedAt);
+function lookedAt() { catchUp(); newDay(); }
 addEventListener('storage', e => { if (e.key === KEY) catchUp(); });
 
 guard = guardEdges({ surfaces: [cv, $('drawer')] });
