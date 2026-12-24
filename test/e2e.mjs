@@ -391,6 +391,36 @@ await page.tap('#drip'); await page.waitForTimeout(1500);
 assert.ok(await page.evaluate(() => hangTime.state.balls.length) >= 2, 'several balls at once');
 await page.tap('#drip');
 
+// While balls are falling in Free hang they meet what's to be seen: nothing where a tool was that's in the hand, a tool that's
+// being turned at the angle it has now, and however a drag ends, the wall as it is. A hammer nobody touched swings on from
+// where it is, and one that's held by its handle waits.
+{
+  const p = await visit({ at: 'free', free: '5.5|11,16.2||||', met: { free: 1 } }, { before: byHand, deviceScaleFactor: 1 }), hand = await finger(p);
+  const hang = list => p.evaluate(l => { hangTime.hang(l); hangTime.press(); step(); }, list), wrench = { k: 'wrench', c: 3, row: 8, r: 0, f: 0, s: 4 }, held = () => p.evaluate(() => hangTime.state.held);
+  const matches = () => p.evaluate(async () => { const { World } = await import('./js/sim.js'), { world, up, board } = hangTime.state, what = w => JSON.stringify([w.groups, w.hammers.map(h => [h.px, h.py, h.m, h.segs]), w.magnets, w.guns]); return what(world) === what(new World({ tools: up, can: board.can })); });
+  const falls = () => p.evaluate(() => { const b = hangTime.state.balls.at(-1); let up = 0; while (b.state === 'fall' && b.y < 11) { step(); up = Math.min(up, b.vy); } return [Math.abs(b.x - 5.5) < 0.01, up < -1, b.x > 7].join(); }); // straight down, back up again, off to the right
+  await hang([wrench]); assert.equal(await falls(), 'true,true,false', 'off the wrench, straight back up');
+  await hang([wrench]); await hand.reach(await hand.at(5, 8.5), await hand.at(9, 13)); assert.equal(await held(), true); assert.equal(await falls(), 'true,false,false', 'through the place it was in'); await hand.send('touchEnd'); assert.equal(await held(), false); assert.equal(await matches(), true);
+  // Every way a drag can end.
+  for (const kind of ['wrench', 'gun', 'magnet', 'hammer']) for (const [how, end] of Object.entries({ 'let go': () => hand.send('touchEnd'), 'Esc': async () => { await p.keyboard.press('Escape'); await hand.send('touchEnd'); }, 'cancelled': () => hand.send('touchCancel'), 'into the drawer': null, 'where it can’t hang': null })) {
+    await hang([{ ...wrench, k: kind }, { k: 'tape', c: 9, row: 4, r: 0, f: 0 }]); await hand.reach(await hand.at(3.6, 8.5), how === 'into the drawer' ? await hand.middle('#drawer') : how === 'where it can’t hang' ? await hand.at(9.5, 4.5 + 1.5) : await hand.at(4, 12)); assert.deepEqual([await held(), await matches()], [true, false], `${kind}, held`);
+    await (end ?? (() => hand.send('touchEnd')))(); assert.deepEqual([await held(), await matches(), await p.evaluate(() => hangTime.state.up.length)], [false, true, how === 'into the drawer' ? 1 : 2], `${kind}, ${how}`);
+  }
+  // By the handle.
+  await hang([wrench]); await hand.tap(...await hand.at(5, 8.5)); const turn = async (from, to) => { const [cx, cy] = await hand.at(3.5, 8.5), [x, y] = await hand.at(3.5 + 5.5, 8.5), l = x - cx; if (!from) await hand.send('touchStart', x, y); for (let i = 1; i <= 6; i++) { const a = (from + (to - from) * i / 6) * Math.PI / 180; await hand.send('touchMove', cx + l * Math.cos(a), cy + l * Math.sin(a)); } };
+  await turn(0, 27); assert.deepEqual([await held(), await p.evaluate(() => hangTime.state.up[0].r > 0), await matches()], [true, true, true]); await p.evaluate(() => { hangTime.press(); }); assert.match(await falls(), /^false,.*,true$/, 'off down the slope, while it’s held'); await hand.send('touchCancel'); assert.deepEqual([await p.evaluate(() => hangTime.state.up[0].r), await matches()], [0, true]);
+  // Hammers, with the balls going on.
+  const lie = () => p.evaluate(() => { const { x, y } = hangTime.state.world.hammers[0]; return Math.round(Math.atan2(y, x) * 180 / Math.PI); }), near = async (was, what) => { const now = await lie(); assert.ok(Math.abs(now - was) < 12, `${what}: ${was} and then ${now} degrees`); };
+  await p.evaluate(() => { hangTime.hang([{ k: 'wrench', c: 6, row: 10, r: 1, f: 0 }, { k: 'hammer', c: 1, row: 3, r: 0, f: 0 }]); document.getElementById('drip').click(); step(900); const P = hangTime.painter, tool = P.tool; P.tool = function (t, o) { if (t.k === 'hammer') window.drawn = o.dir; return tool.call(this, t, o); }; });
+  const down = await lie(); assert.ok(Math.abs(down - 90) < 25, `it hangs down: ${down}`);
+  await p.focus('#wall'); await p.keyboard.press(']'); await p.keyboard.press('r'); await p.evaluate(() => step()); await near(down, 'after the wrench was swung');
+  let was = await lie(); await p.keyboard.press('Control+z'); await p.evaluate(() => step()); await near(was, 'after Undo');
+  was = await lie(); await hand.reach(await hand.at(11, 15.6), await hand.at(7, 15.6)); await p.evaluate(() => step()); assert.ok(await p.evaluate(() => hangTime.state.board.can.x) < 9); await near(was, 'after the can slid'); await hand.send('touchEnd');
+  was = await lie(); await hand.reach(await hand.at(8, 10.9), await hand.at(9, 6)); await p.evaluate(() => step()); await near(was, 'with the wrench in the hand'); assert.ok(await p.evaluate(() => { const h = hangTime.state.world.hammers[0]; return drawn[0] === h.x && drawn[1] === h.y; }), 'and drawn there'); await hand.send('touchCancel');
+  await hand.tap(...await hand.at(3, 3.5)); assert.equal(await p.evaluate(() => hangTime.state.sel?.k), 'hammer'); const [hx, hy] = await hand.at(1.5 + 4.35, 3.5); await hand.send('touchStart', hx, hy); await hand.send('touchMove', hx, hy + 6); await p.evaluate(() => step(20)); assert.equal(await lie(), 0, 'held up'); await hand.send('touchEnd'); await p.evaluate(() => step(20)); assert.ok(await lie() > 15, 'and let go');
+  await p.context().close();
+}
+
 // Somebody's wall, from a link, has a place of its own: their own wall is never touched, and a reload comes back to the
 // one that was sent.
 {

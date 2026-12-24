@@ -235,7 +235,7 @@ function undo(back = true) {
   const held = sel;
   to.push(was); putUp(from.pop()); store();
   sel = held && (up.find(t => t.k === held.k && t.c === held.c && t.row === held.row) ?? null);
-  if (mode === 'free' && world) refit();
+  if (falling()) refit();
   snd.thunk(); dress(); announce(`${back ? 'Undone' : 'Done again'}. ${plural(up.length, 'tool')} up.`);
 }
 // Another copy of the game may have kept something since: fold it in, and show it.
@@ -244,7 +244,7 @@ function catchUp() {
   if (!now || now === seen || damaged(now)) return;
   fold(save, now, mine); seen = now;
   const kept = mode === 'free' ? save[id] || was : save.up[id] ?? was;
-  if (kept !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(kept); if (mode === 'free' && world) refit(); }
+  if (kept !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(kept); if (falling()) refit(); }
   dress(); refill();
 }
 // A phone keeps an installed game open for days. When it's looked at again and the date has moved on, somebody who had
@@ -401,7 +401,7 @@ function moved(t) {
   touched();
   if (t) { lastTurn[t.k] = { r: t.r, f: t.f }; announce(describe(t)); }
   remember();
-  if (mode === 'free' && world) refit();
+  if (falling()) refit();
   dress();
 }
 // The nearest place to where it was let go that it fits, if there's one close by.
@@ -544,7 +544,7 @@ addEventListener('pointermove', e => {
       if (!drag.moved && far < 6) return;
       drag.far = Math.max(drag.far, Math.min(1, far / 40));
     }
-    drag.moved = true;
+    if (!drag.moved) { drag.moved = true; if (falling()) refit(); }
     // From the drawer a tool is held a hole and a half above the finger, to be seen. One that's up already rises to there
     // as it's pulled away.
     drag.fx = x - drag.dx; drag.fy = y - drag.dy - (drag.touch && !drag.fresh ? 1.5 * drag.far * drag.far * (3 - 2 * drag.far) : 0);
@@ -562,14 +562,14 @@ addEventListener('pointermove', e => {
     if (l > 0.4) {
       let best = -9, r = t.r;
       RING.forEach(([a, b], i) => { const d = (a * vx + b * vy) / Math.hypot(a, b) / l; if (d > best) { best = d; r = i; } });
-      if (r !== t.r) { t.r = r; drag.no = fits(t); if (!drag.no) { drag.was = r; snd.thunk(); } }
+      if (r !== t.r) { t.r = r; drag.no = fits(t); if (!drag.no) { drag.was = r; snd.thunk(); if (falling()) refit(); } }
     }
   } else if (drag.tin !== undefined) board.drop = Math.min(11.5, Math.max(0.5, Math.round((x - drag.tin) * 2) / 2));
   else if (drag.can !== undefined) {
     const c = { x: Math.min(11, Math.max(1, Math.round((x - drag.can) * 2) / 2)), y: BENCH };
     drag.block = c.x !== board.can.x && up.find(t => misfit(t, [], c)); // what's in its way
     if (drag.block) { if (!drag.told) snd.nope(); drag.told = true; }
-    else if (c.x !== board.can.x) { board.can = c; if (world) refit(); }
+    else if (c.x !== board.can.x) { board.can = c; if (falling()) refit(); }
   }
   poke();
 });
@@ -666,8 +666,18 @@ function comeRound(t, [x, y]) { show(() => { // from pointing that way
 const hammersHome = () => { for (const h of world.hammers) comeRound(h.t, [h.x, h.y]); };
 
 // Long bounces are the point of Free hang, so a ball gets longer there before it's called stuck.
-const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard, maxT: mode === 'free' ? 20 : undefined });
-function refit() { const was = world; world = newWorld(); world.balls = was.balls; world.t = was.t; }
+// A tool that's off the wall, in the hand, isn't in their way.
+function newWorld() {
+  const w = new World({ tools: [...board.fixed, ...up.filter(t => !(drag?.moved && t === drag.t))], can: board.can, washers: board.washers, onHit: heard, maxT: mode === 'free' ? 20 : undefined });
+  for (const h of w.hammers) h.r = h.t.r; // the angle it was let go at
+  return w;
+}
+// The wall has changed while balls are falling in Free hang. A hammer that nobody touched swings on from where it is.
+function refit() {
+  const was = world; world = newWorld(); world.balls = was.balls; world.t = was.t;
+  for (const h of world.hammers) { const o = was.hammers.find(o => o.px === h.px && o.py === h.py && o.r === h.r && o.m === h.m); if (o) Object.assign(h, { x: o.x, y: o.y, w: o.w }); }
+}
+const falling = () => mode === 'free' && world;
 
 // The big button turns into another one under the thumb: Drop into Stop, Stop into the card, Next board into Drop. So a
 // tap that comes in the same breath as the last one was meant for what was there before, and does nothing. Keys say
@@ -871,9 +881,11 @@ function advance(dt) {
   rolled = 0;
   if (world && (phase === 'run' || mode === 'free')) {
     busy = true; acc = Math.min(acc + dt, 0.1 + DT); late = Math.max(dt, late - dt * 0.01);
+    const grip = drag?.going && world.hammers.find(h => h.t === drag.swing); // a hammer that's held by its handle doesn't swing until it's let go
     while (acc >= DT) {
       acc -= DT; due = now + late - acc;
       if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
+      if (grip) { [grip.x, grip.y] = heading({ ...grip.t, r: drag.was }); grip.w = 0; }
       world.step();
       if (mode !== 'free' && !trail.end) { // the chalk line stops where the ball lands
         if (ball.state !== 'fall') trail.end = ball.state;
@@ -918,10 +930,10 @@ function paint(time) {
   if (older) p.trail(older, { alpha: 0.28 }); // so what a change did can be seen
   if (line) p.trail(line, { alpha: running ? 0.45 : 0.85 });
   for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, calm.matches ? 0 : time, running); if (t.k === 'magnet') p.pull(t, calm.matches ? 0 : time, running); }
-  const swung = i => world?.hammers.find(h => h.i === i);
+  const swung = t => drag?.going && t === drag.swing ? null : world?.hammers.find(h => h.t === t);
   [...fixed, ...up].forEach((t, i) => {
     if ((t === drag?.t && drag.moved) || t === back?.real) return;
-    const h = swung(i);
+    const h = swung(t);
     const j = jig.get(t);
     p.tool(t, { jig: j?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), rests: t.k !== 'hammer' || !(running || j?.on === 'slow'), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
     if (i < fixed.length) p.taped(t);
@@ -1077,5 +1089,5 @@ Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.font
 fit();
 
 // For the tests and the screenshots.
-window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk, older, steps: [past.length, ahead.length], held: !!drag, moving: [!!loose || !!back, jig.size, flying.length, canJig].join() }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
+window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], world, chalk, older, steps: [past.length, ahead.length], held: !!drag, moving: [!!loose || !!back, jig.size, flying.length, canJig].join() }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
 if (location.protocol === 'https:' || location.hostname === 'localhost') { try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch { /* a framed copy: no offline there */ } }
