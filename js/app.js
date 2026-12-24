@@ -52,7 +52,8 @@ let id = '1';             // which board, which day, or whose wall in Free hang 
 let board = null;
 let up = [];              // the person's tools on the wall
 let sel = null;           // the one that's selected
-let drag = null;
+let drag = null;          // what's in the hand: a tool, the swing handle, the tin or the can
+let justDragged = false;  // so that the click after a drag out of the drawer hangs nothing
 let phase = 'hang';       // 'hang', 'run', 'won'
 let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, acc = 0, rim = false;
 let jig = new Map(), canJig = 0, canV = 0, flying = [], rolled = 0, rolledOn = '';
@@ -149,7 +150,7 @@ function fitting(list, b, any) { // the ones that are in the drawer (any number 
   return on;
 }
 function reset() {
-  hush(); past = []; ahead = []; older = null; sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
+  hush(); past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
   dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   $('result').hidden = true;
   snd.quiet();
@@ -353,6 +354,9 @@ function find(x, y, slack) {
   for (const t of [...up, ...board.fixed]) { const d = away(t, x, y); if (d < near) { near = d; best = t; } }
   return best;
 }
+// A new first finger, or the mouse again, with something still in the hand: the end of that drag never came.
+let byMouse = false;
+addEventListener('pointerdown', e => { byMouse = e.pointerType === 'mouse'; if (e.isPrimary) { callOff(); justDragged = false; } }, true);
 cv.addEventListener('pointerdown', e => {
   if (e.button || drag) return;
   snd.wake();
@@ -361,12 +365,12 @@ cv.addEventListener('pointerdown', e => {
   if (phase === 'won') { again(); sayAgain(); }
   if (sel) {
     const h = handleOf(sel);
-    if (h && Math.hypot(h[0] - x, h[1] - y) < (touch ? 0.85 : 0.5)) { drag = { swing: sel, was: sel.r, id: e.pointerId }; hold(e); return; }
+    if (h && Math.hypot(h[0] - x, h[1] - y) < (touch ? 0.85 : 0.5)) { drag = { swing: sel, from: sel.r, was: sel.r, id: e.pointerId }; hold(e); return; }
   }
   if (mode === 'free') {
-    if (y < 0.15 && Math.abs(x - board.drop) < 1.1) { drag = { tin: x - board.drop, id: e.pointerId }; hold(e); return; }
+    if (y < 0.15 && Math.abs(x - board.drop) < 1.1) { drag = { tin: x - board.drop, from: board.drop, id: e.pointerId }; hold(e); return; }
     const c = board.can;
-    if (Math.abs(x - c.x) < CAN.half + 0.15 && y > c.y - CAN.h - 0.1) { drag = { can: x - c.x, id: e.pointerId }; hold(e); return; }
+    if (Math.abs(x - c.x) < CAN.half + 0.15 && y > c.y - CAN.h - 0.1) { drag = { can: x - c.x, from: c, id: e.pointerId }; hold(e); return; }
   }
   const t = find(x, y, touch ? 0.45 : 0.2);
   if (t && board.fixed.includes(t)) {
@@ -389,11 +393,9 @@ $('drawer').addEventListener('pointerdown', e => {
 });
 $('drawer').addEventListener('click', e => { // a tap, or Enter
   const b = e.target.closest('button');
-  if (b && !justDragged) hangSomewhere(b.dataset.k, b.dataset.s);
+  if (b && !justDragged && !soon(e, 'board')) hangSomewhere(b.dataset.k, b.dataset.s);
 });
 $('drawer').addEventListener('contextmenu', e => e.preventDefault());
-let justDragged = false;
-
 addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) {
     if (!drag && e.target === cv && e.pointerType === 'mouse') { const [x, y] = spot(e), t = find(x, y, 0.2); cv.classList.toggle('over', !!t && !board.fixed.includes(t)); }
@@ -438,26 +440,25 @@ addEventListener('pointermove', e => {
 function letGo(e, cancelled) {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag; drag = null; cv.classList.remove('held');
-  setTimeout(() => { justDragged = false; }, 0);
   if (d.tray) return;
-  if (d.swing) { const no = fits(d.swing); d.swing.r = no ? d.was : d.swing.r; if (no) snd.nope(); moved(d.swing); return; }
+  if (d.swing) { const no = fits(d.swing); if (cancelled) d.swing.r = d.from; else if (no) { d.swing.r = d.was; snd.nope(); } moved(d.swing); return; }
   if (d.t) {
     const t = d.t;
-    if (!d.moved) { if (d.had && TOOLS[t.k].turn) swing(t, 1); else dress(); return; } // tapped again: swing it one hole on
-    if (cancelled && !d.fresh) Object.assign(t, d.from);
-    else if (cancelled || d.out) { if (d.fresh) dress(); else takeDown(t); return; }
-    else if (d.to) { Object.assign(t, d.to); if (d.fresh) up.push(t); sel = t; snd.thunk(); }
-    else { snd.nope(); const why = WONT[d.no]; if (!d.fresh) Object.assign(t, d.from); sel = null; moved(); if (why) tell(why); return; }
-    moved(t);
+    if (!d.moved) { if (d.had && TOOLS[t.k].turn && !cancelled) swing(t, 1); else dress(); return; } // tapped again: swing it one hole on
+    if (cancelled) { if (d.fresh) dress(); else { Object.assign(t, d.from); moved(t); } return; }
+    if (d.out) { if (d.fresh) dress(); else takeDown(t); return; }
+    if (d.to) { Object.assign(t, d.to); if (d.fresh) up.push(t); sel = t; snd.thunk(); moved(t); return; }
+    snd.nope(); if (!d.fresh) Object.assign(t, d.from); sel = null; moved(); if (WONT[d.no]) tell(WONT[d.no]);
     return;
   }
+  if (cancelled) { if (d.tin !== undefined) board.drop = d.from; else board.can = d.from; }
   moved();
 }
-addEventListener('pointerup', e => letGo(e, false));
-addEventListener('pointercancel', e => letGo(e, true));
+function callOff() { if (drag) letGo({ pointerId: drag.id }, true); } // whatever's in the hand goes back where it was
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { letGo(e, type === 'pointercancel'); if (!drag) setTimeout(() => { justDragged = false; }, 0); }); // after the click
 // A mouse leaves the focus on what it pressed. A button would then keep Space for itself, and the wall would draw a ring
 // round the whole board at the next key. Somebody who got there with Tab keeps their place.
-addEventListener('pointerup', e => { if (e.pointerType === 'mouse') setTimeout(() => { if (document.activeElement?.matches('#app button, #wall')) document.activeElement.blur(); }, 0); });
+for (const type of ['pointerup', 'click']) addEventListener(type, e => { if (byMouse && (e.detail || type === 'pointerup') && document.activeElement?.matches('#app button, #wall')) document.activeElement.blur(); });
 
 $('say').addEventListener('click', hush); // read it already
 $('grip').addEventListener('click', e => {
@@ -466,13 +467,16 @@ $('grip').addEventListener('click', e => {
   snd.wake(); halt();
   ({ back: () => swing(sel, -1), on: () => swing(sel, 1), flip: () => flip(sel), down: () => takeDown(sel) })[b.dataset.do]();
 });
+// With a tool in one hand, the other can't press anything. (A key can, and on some phones a second finger.)
+$('app').addEventListener('click', e => { if (drag) { e.stopPropagation(); e.preventDefault(); } }, true);
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); snd.wake(); undo(!e.shiftKey); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
   const onButton = e.target.closest?.('button, input:not(#beat), a'); // Space means nothing to a slider
   const k = e.key.toLowerCase();
-  if (k === ' ' && !onButton) { e.preventDefault(); snd.wake(); press(); return; }
+  if (drag) { e.preventDefault(); if (k === 'escape') callOff(); return; }
+  if (k === ' ' && !onButton) { e.preventDefault(); if (e.repeat && mode !== 'free') return; snd.wake(); press(); return; }
   if (k === 'h') return $('hint').click();
   if (k === 'm') return $('sound').click();
   if (k === 'escape') { if (sel) { sel = null; dress(); } else halt(); return; }
@@ -503,6 +507,13 @@ function knock(i, speed) { if (calm.matches) return; const j = jig.get(i) ?? { a
 const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard, maxT: mode === 'free' ? 20 : undefined });
 function refit() { const was = world; world = newWorld(); world.balls = was.balls; world.t = was.t; }
 
+// The big button turns into another one under the thumb: Drop into Stop, Stop into the card, Next board into Drop. So a
+// tap that comes in the same breath as the last one was meant for what was there before, and does nothing. Keys say
+// what they mean, and have no detail.
+const last = { board: -1e9, drop: -1e9, end: -1e9 }; // when a board was opened with a tap, a ball dropped, and a run ended
+const mark = what => { last[what] = performance.now(); };
+const soon = (e, what, ms = 350) => e.detail > 0 && performance.now() - last[what] < ms;
+
 function press() {
   if (mode === 'free') {
     if (!world) world = newWorld();
@@ -514,12 +525,12 @@ function press() {
   older = chalk;
   sel = null; phase = 'run'; over = 0; trail = []; steps = 0; acc = 0; rim = false;
   save.drops[id] = (save.drops[id] ?? 0) + 1; keep();
-  world = newWorld(); ball = world.drop(board.drop);
+  world = newWorld(); ball = world.drop(board.drop); mark('drop');
   trail.push([ball.x, ball.y]);
   say('');
   dress();
 }
-$('drop').addEventListener('click', () => { snd.wake(); press(); });
+$('drop').addEventListener('click', e => { if (soon(e, 'board') || soon(e, 'end') || (phase === 'run' && soon(e, 'drop', 300))) return; snd.wake(); press(); });
 
 function halt() { // stop the run where it is, and leave its chalk line
   if (telling) hush();
@@ -528,6 +539,7 @@ function halt() { // stop the run where it is, and leave its chalk line
 }
 function done() { // the ball has stopped being interesting
   const b = ball, state = b.state;
+  mark('end');
   chalk = trail; world = null; ball = null; snd.quiet();
   if (state === 'can') return won(b);
   phase = 'hang';
@@ -565,7 +577,7 @@ function won(b) {
   box.querySelector('h2').textContent = missing ? 'In the can.' : 'In the can, washers and all.';
   box.querySelector('p').textContent = bitsOf + (last && !missing ? ' And that’s every board.' : more);
   box.querySelector('.row').append(...washersRow(got));
-  const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', f); go.append(x); return x; };
+  const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); }); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
   if (late && !missing) btn('Today’s board', 'plain', openDay);
   else if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
@@ -711,7 +723,7 @@ function fill() {
   const top = el('div', 'top', `<h1>Hang Time</h1><button type="button" class="close" aria-label="Back to the wall">${X}</button>`);
   top.querySelector('button').addEventListener('click', shut);
   const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = lastBoard();
-  const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { f(); shut(); }); modes.append(b); };
+  const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { mark('board'); f(); shut(); }); modes.append(b); };
   if (mode !== 'board') card(`Board ${here}`, save.last || furthest() ? 'Carry on where you were.' : 'The first one. Start here.', () => openBoard(here));
   card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done${d.drops ? ` in ${plural(d.drops, 'drop')}` : ''}${run > 1 ? `, ${run} days running` : ''}.` : run > 1 ? `${run} days running. Today’s is waiting.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
@@ -726,7 +738,7 @@ function fill() {
       b.classList.toggle('done', got !== undefined); b.classList.toggle('here', here === n); if (here === n) b.setAttribute('aria-current', 'true');
       b.disabled = !isOpen(n);
       b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers${save.won[n] ? `, first time on drop ${save.won[n]}` : ''}` : isOpen(n) ? '' : ', not open yet'}`);
-      b.addEventListener('click', () => { openBoard(n); shut(); });
+      b.addEventListener('click', () => { mark('board'); openBoard(n); shut(); });
       g.append(b);
     }
     s.append(h, p, g); page.append(s);
@@ -743,7 +755,8 @@ function refill() { // the list, if it's open, with what has changed since
 let guard = null;
 function open() {
   if (!$('sheet').hidden) return;
-  halt(); dripping = false; $('drip').setAttribute('aria-pressed', 'false');
+  callOff(); halt(); dripping = false; $('drip').setAttribute('aria-pressed', 'false');
+  if (mode === 'free') { world = null; snd.quiet(); } // or the balls would go on ringing behind it
   fill(); $('sheet').hidden = false; $('sheet').scrollTop = 0;
   if (mode === 'board' && furthest() >= 6) $('page').querySelector('.here')?.scrollIntoView({ block: 'center' }); // from anywhere else, the first card goes back to it
   $('app').inert = true;
@@ -752,7 +765,8 @@ function open() {
 }
 function hide() { $('sheet').hidden = true; $('app').inert = false; $('menu').focus({ preventScroll: true }); poke(); }
 function shut() { if ($('sheet').hidden) return; hide(); try { if (history.state?.sheet) history.back(); } catch { /* */ } }
-addEventListener('popstate', () => { if (!$('sheet').hidden && !history.state?.sheet) hide(); });
+addEventListener('popstate', () => { if (!$('sheet').hidden) hide(); });
+try { if (history.state?.sheet) history.replaceState(null, ''); } catch { /* no history in here */ } // reloaded with the list open: it's shut now
 $('menu').addEventListener('click', open);
 
 // ---- Setting up --------------------------------------------------------------------------------------------------

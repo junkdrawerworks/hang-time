@@ -87,6 +87,7 @@ async function swipe(from, to, steps = 8) {
   await page.waitForTimeout(60);
 }
 const landed = () => page.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 });
+const breath = (p = page) => p.waitForTimeout(400); // a tap in the same breath as the last one does nothing: see soon() in js/app.js
 
 // Board 1 does what it says: drag the wrench up onto its outline, let go, tap Drop, and it's in. The wrench comes out of
 // the drawer sloping the other way.
@@ -109,15 +110,15 @@ assert.equal(s.phase, 'won');
 assert.equal(s.got[1], 7, 'with all three washers');
 assert.match(await page.locator('#result').innerText(), /In the can, washers and all/);
 // Done again, it says how many drops the first time took.
-await page.tap('#result .plain'); await page.tap('#drop'); await landed();
+await breath(); await page.tap('#result .plain'); await breath(); await page.tap('#drop'); await landed();
 assert.match(await page.locator('#result p').innerText(), /^Drop 2\. First time: drop 1\.$/);
 await page.tap('#menu'); assert.match(await page.locator('.tags button').first().getAttribute('aria-label'), /first time on drop 1$/); await page.tap('.close');
-await page.tap('#result .big');
+await breath(); await page.tap('#result .big');
 s = await state();
 assert.deepEqual([s.id, s.phase], ['2', 'hang']);
 
 // Nothing hung: it lands on the bench, and says so, with a chalk line left behind.
-await page.tap('#drop');
+await breath(); await page.tap('#drop');
 await landed();
 s = await state();
 assert.equal(s.phase, 'hang');
@@ -204,6 +205,7 @@ const keptIn = p => p.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
 async function win(p, n) { // board n with its own answer, or whatever's open
   await p.evaluate(n => { if (n) hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); }, n);
   await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 });
+  await breath(p);
 }
 
 // Two copies open at once, the installed one and a tab: a tap in the one that's behind takes nothing away.
@@ -228,7 +230,7 @@ async function win(p, n) { // board n with its own answer, or whatever's open
 for (const [bad, id] of [['{"at":13,"got":null,"up":null,"lines":null,"drops":null,"met":null,"day":null}', '13'], ['{"at":13,"got":{"1":7},"up":{"13":5}}', '13'], ['{"at":13.5,"got":{"1":7}}', '14'], ['{"at":13,"got":{"1":7,"2":', '1']]) {
   const p = await visit(bad);
   assert.equal(await p.evaluate(() => hangTime.state.id), id, bad);
-  await p.tap('#drop'); assert.equal(await p.evaluate(() => hangTime.state.phase), 'run'); await p.tap('#drop');
+  await p.tap('#drop'); assert.equal(await p.evaluate(() => hangTime.state.phase), 'run'); await breath(p); await p.tap('#drop');
   await p.tap('#menu'); assert.equal(await p.isVisible('#sheet .card'), true);
   assert.equal(await p.evaluate(k => localStorage.getItem(k), KEY + '.damaged'), id === '1' ? bad : null);
   await p.context().close();
@@ -480,7 +482,7 @@ await page.tap('#drip');
 {
   const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), { at: spot, middle } = await finger(p);
   const drag = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(...to, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(50); };
-  const space = async () => { await p.waitForTimeout(40); await p.keyboard.press('Space'); return p.evaluate(() => [hangTime.state.phase, hangTime.state.up.length, document.querySelector('#wall:focus-visible') ? 'ring' : ''].join()); };
+  const space = async () => { await p.keyboard.press('Space'); return p.evaluate(() => [hangTime.state.phase, hangTime.state.up.length, document.querySelector('#wall:focus-visible') ? 'ring' : ''].join()); };
   await drag(await middle('#drawer button'), await spot(6, 5)); assert.equal(await space(), 'run,1,'); assert.equal(await space(), 'hang,1,');
   await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 4, row: 6, r: 0, f: 0 }])); await drag(await spot(6, 6.5), await spot(7, 8.5)); assert.equal(await space(), 'run,1,', 'after a drag on the wall'); await space();
   await p.mouse.click(...await spot(7, 8.5)); await p.click('[data-do="on"]'); assert.equal(await space(), 'run,1,', 'after the swing button'); await space();
@@ -489,6 +491,48 @@ await page.tap('#drip');
   await p.focus('#hint'); await p.keyboard.press('Tab'); await space(); assert.deepEqual(await p.evaluate(() => [document.activeElement.id, hangTime.state.save.sound, hangTime.state.phase]), ['sound', false, 'hang']);
   await p.evaluate(() => hangTime.openFree()); const n = await p.evaluate(() => hangTime.state.up.length), balls = () => p.evaluate(() => hangTime.state.balls.length);
   await p.click('#beat'); await p.keyboard.press('Space'); assert.equal(await balls(), 1, 'from the slider'); await p.focus('#beat'); await p.keyboard.press('Space'); assert.deepEqual([await balls(), await p.evaluate(() => hangTime.state.up.length)], [2, n]);
+  await p.context().close();
+}
+
+// One tap does one thing. The big button turns into another one under the thumb, so a second tap in the same breath
+// does nothing. Keys aren't held up.
+{
+  const p = await visit(), hand = await finger(p), now = () => p.evaluate(() => [hangTime.state.id, hangTime.state.phase, hangTime.state.up.length, hangTime.state.save.drops[hangTime.state.id] ?? 0].join());
+  const twice = async (x, y) => { for (let i = 0; i < 2; i++) { await hand.send('touchStart', x, y); await hand.send('touchEnd'); await p.waitForTimeout(100); } };
+  const ends = () => p.evaluate(() => new Promise(done => (function look() { if (hangTime.state.phase !== 'run') done(hangTime.state.phase); else setTimeout(look, 4); })()));
+  await p.evaluate(() => hangTime.hang(hangTime.state.board.sol)); await twice(...await hand.middle('#drop')); assert.equal(await now(), '1,run,1,1', 'two taps on Drop');
+  const stop = await hand.middle('#drop'); assert.equal(await ends(), 'won'); await hand.tap(...stop); await hand.tap(...await hand.middle('#result .big')); assert.equal(await now(), '1,won,1,1', 'the card stays to be read');
+  await breath(p); await twice(...await hand.middle('#result .big')); await p.waitForTimeout(100); assert.equal(await now(), '2,hang,0,0', 'two taps on Next board');
+  await breath(p); await p.tap('#drop'); await ends(); await hand.tap(...stop); assert.equal(await now(), '2,hang,0,1', 'Stop, just as it lands');
+  await breath(p); await p.tap('#drop'); assert.equal(await now(), '2,run,0,2'); await p.evaluate(() => hangTime.press());
+  await win(p); await p.keyboard.press('Enter'); await p.waitForTimeout(50); await p.keyboard.press('Space'); assert.equal(await now(), '3,run,0,1', 'and keys count straight away');
+  await p.context().close();
+}
+
+// While something is in the hand the only key is Esc, which puts it back.
+{
+  const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1, free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), { at: spot, middle } = await finger(p);
+  const now = () => p.evaluate(() => { const s = hangTime.state; return [s.phase, s.up.map(t => [t.k, t.c, t.row, t.r].join('-')).join(' '), s.sel?.k ?? '', s.board.drop, s.board.can.x, s.balls.length].join(); }), keys = async () => { for (const k of ['Space', 'r', 'e', 'f', 'ArrowLeft', 'Delete', 'h']) await p.keyboard.press(k); };
+  const hold = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(...to, { steps: 6 }); };
+  const one = [{ k: 'wrench', c: 4, row: 6, r: 1, f: 0 }];
+  await p.evaluate(l => hangTime.hang(l), one); const before = await now(), lines = () => p.evaluate(() => hangTime.state.save.lines[5] ?? 0);
+  await hold(await spot(5.5, 6.8), await spot(6.5, 9.8)); await keys(); assert.match(await now(), /^hang,wrench-.*,wrench,/); assert.equal(await lines(), 0); await p.mouse.up(); assert.match(await now(), /^hang,wrench-5-9-1,wrench,/, 'dropped where it was let go');
+  await p.evaluate(l => hangTime.hang(l), one); await hold(await spot(5.5, 6.8), await spot(6.5, 9.8)); await p.keyboard.press('Escape'); assert.equal((await now()).replace(',wrench,', ',,'), before); await p.mouse.up(); assert.equal((await now()).replace(',wrench,', ',,'), before, 'put back');
+  await p.evaluate(l => hangTime.hang(l), one); const tile = await middle('#drawer button'); await hold(tile, await spot(6.5, 9.8)); await p.keyboard.press('Escape'); await p.mouse.move(...tile); await p.mouse.up(); await p.waitForTimeout(30); assert.equal(await now(), before, 'back in the drawer');
+  await p.mouse.click(...await spot(5.5, 6.8)); const [hx, hy] = [4.5 + 4.1 * 3 / Math.sqrt(10), 6.5 + 4.1 / Math.sqrt(10)]; await hold(await spot(hx, hy), await spot(4.5, 10.6)); assert.notEqual((await now()).replace(',wrench,', ',,'), before); await p.keyboard.press('Escape'); await p.mouse.up(); assert.equal((await now()).replace(',wrench,', ',,'), before, 'swung back');
+  await p.evaluate(() => { hangTime.openFree(); hangTime.hang([]); }); const free = await now(); for (const [x, y] of [[3.5, -0.8], [9, 15.6]]) { await hold(await spot(x, y), await spot(6, y)); assert.notEqual(await now(), free); await p.keyboard.press('Escape'); await p.mouse.up(); assert.equal(await now(), free); }
+  // Holding Space down is one drop.
+  await p.evaluate(() => hangTime.openBoard(5)); await p.keyboard.down('Space'); await p.keyboard.down('Space'); await p.keyboard.down('Space'); await p.keyboard.up('Space'); assert.deepEqual(await p.evaluate(() => [hangTime.state.phase, hangTime.state.save.drops[5]]), ['run', 1]);
+  await p.context().close();
+}
+
+// A finger whose end never reached the page doesn't hold up the next one, and what it had goes back.
+{
+  const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1 } }), hand = await finger(p);
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 4, row: 6, r: 1, f: 0 }])); const [x, y] = await hand.at(5.5, 6.8);
+  await p.evaluate(([x, y]) => { for (const [type, dy] of [['pointerdown', 0], ['pointermove', 90]]) document.getElementById('wall').dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 77, pointerType: 'touch', clientX: x, clientY: y + dy })); }, [x, y]);
+  await hand.tap(...await hand.at(10, 3)); assert.deepEqual(await p.evaluate(() => [hangTime.state.up[0].row, hangTime.state.sel, document.getElementById('wall').className]), [6, null, '']);
+  await hand.tap(x, y); assert.equal(await p.evaluate(() => hangTime.state.sel?.k), 'wrench'); await p.tap('#drop'); assert.equal(await p.evaluate(() => hangTime.state.phase), 'run');
   await p.context().close();
 }
 
@@ -508,6 +552,11 @@ await page.evaluate(() => hangTime.openBoard(2));
 await page.tap('#menu'); assert.equal(await page.isVisible('#sheet'), true);
 assert.equal(await page.evaluate(() => document.getElementById('sheet').scrollWidth <= innerWidth), true, 'the list scrolls sideways');
 await page.goBack(); assert.equal(await page.isVisible('#sheet'), false, 'Back closes the list');
+await page.tap('#menu'); await page.reload(); await page.waitForFunction(() => window.hangTime); assert.equal(await page.isVisible('#sheet'), false);
+await page.tap('#menu'); await page.goBack(); assert.equal(await page.isVisible('#sheet'), false, 'and after a reload with it open');
+// Balls falling in Free hang don't go on ringing behind it.
+await page.evaluate(() => { hangTime.openFree(); hangTime.press(); hangTime.press(); }); assert.equal(await page.evaluate(() => hangTime.state.balls.length), 2);
+await page.tap('#menu'); assert.equal(await page.evaluate(() => hangTime.state.balls.length), 0); await page.tap('.close'); await page.evaluate(() => hangTime.openBoard(2));
 await page.tap('#menu'); await page.tap('.close'); await page.waitForTimeout(100); assert.equal(await page.isVisible('#sheet'), false);
 assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'none');
 assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('wall')).touchAction), 'none');
