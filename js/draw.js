@@ -220,8 +220,9 @@ export class Painter {
       c.save(); c.translate(x + dx, y + dy); c.rotate(a); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
     };
     c.globalAlpha = 0.42 * alpha; put(this.sprite(t, 'shadow'), 0.13 + lift, 0.2 + lift * 1.4);
-    c.globalAlpha = alpha; put(this.sprite(t), 0, 0);
-    if (bad) { c.globalAlpha = 0.9; this.outline(t, '#ff5a3c', 0.1, { x, y, jig }); }
+    c.globalAlpha = bad ? 0.6 : alpha; put(this.sprite(t), 0, 0);
+    c.globalAlpha = 1;
+    if (bad) { this.outline(t, '#3a0a04', 0.17, { x, y, jig, dashed: true }); this.outline(t, '#ff5a3c', 0.1, { x, y, jig, dashed: true }); } // won't go there: dashed, and dark under the red, so it doesn't take red to see it
     c.globalAlpha = 1;
     if (hooks && t.k !== 'shelf' && t.k !== 'plate') {
       this.hook(x, y);
@@ -248,14 +249,18 @@ export class Painter {
     c.beginPath(); c.arc(x - 0.015, y - 0.04, 0.03, 0, TAU); c.fillStyle = '#fff2c4'; c.fill();
   }
   // The marker line round a tool's place, like a real shop wall.
-  outline(t, colour = '#f7f2df', wide = 0.075, { x = t.c + 0.5, y = t.row + 0.5, jig = 0 } = {}) {
-    const gap = 0.1, key = `line/${t.k}/${t.f ? 1 : ''}/${t.s ?? ''}/${t.w ?? ''}/${colour}/${wide}`;
+  outline(t, colour = '#f7f2df', wide = 0.075, { x = t.c + 0.5, y = t.row + 0.5, jig = 0, dashed = false } = {}) {
+    const gap = 0.1, key = `line/${t.k}/${t.f ? 1 : ''}/${t.s ?? ''}/${t.w ?? ''}/${colour}/${wide}/${dashed}`;
     let s = this.sprites.get(key);
     if (!s) {
       const body = this.sprite(t), pad = 0.3, w = body.w + pad * 2, h = body.h + pad * 2;
       const cv = mk(w * this.k, h * this.k), c = cv.getContext('2d'), stamp = r => { for (let i = 0; i < 28; i++) { const a = i / 28 * TAU; c.drawImage(body.cv, (pad + Math.cos(a) * r) * this.k, (pad + Math.sin(a) * r) * this.k); } };
       stamp(gap + wide); c.globalCompositeOperation = 'source-in'; c.fillStyle = colour; c.fillRect(0, 0, cv.width, cv.height);
       c.globalCompositeOperation = 'destination-out'; stamp(gap); c.drawImage(body.cv, pad * this.k, pad * this.k);
+      if (dashed) { // a checkerboard of it is taken out, turned a little so that no side runs along the squares
+        c.scale(this.k, this.k); c.translate(w / 2, h / 2); c.rotate(0.35);
+        const n = Math.ceil((w + h) / 2 / 0.3); for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) if ((i + j) % 2 === 0) c.fillRect(i * 0.3, j * 0.3, 0.3, 0.3);
+      }
       this.sprites.set(key, s = { cv, x0: body.x0 - pad, y0: body.y0 - pad, w, h });
     }
     const c = this.c, [ux, uy] = heading(t);

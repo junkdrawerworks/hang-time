@@ -697,6 +697,22 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
+// Nothing is told by colour alone. Whatever has the focus wears two rings, a yellow and a dark one, so one of them shows on
+// any ground; a finished board has a tick; and a tool that won't go somewhere has a broken line round it, not only a red one.
+{
+  const p = await visit({ at: 5, got: { 1: 7, 2: 0, 3: 7, 4: 7 }, met: { wrench: 1, free: 1 } }), hand = await finger(p);
+  const rings = async n => { const seen = []; for (let i = 0; i < n; i++) { await p.keyboard.press('Tab'); seen.push(await p.evaluate(() => { const e = document.activeElement, s = getComputedStyle(e); return e === document.body ? '' : `${e.id || e.className || e.textContent}: ${s.outlineWidth} ${/^rgb\(28, 37, 38\) 0px 0px 0px 2px/.test(s.boxShadow) || s.outlineColor === 'rgb(28, 37, 38)' ? 'both' : s.boxShadow}`; })); } return seen.filter(Boolean); };
+  const all = [...await rings(8)]; await p.keyboard.press('Escape'); await p.evaluate(() => hangTime.openFree()); all.push(...await rings(12)); await win(p, 5); all.push(...await rings(2)); await p.evaluate(() => { document.getElementById('menu').click(); }); all.push(...await rings(12));
+  assert.ok(all.length > 25, `${all.length} looked at`); assert.deepEqual(all.filter(x => !x.endsWith(': 3px both')), []);
+  assert.deepEqual(await p.evaluate(() => [1, 2, 6].map(n => getComputedStyle(document.querySelectorAll('.tags button')[n - 1], '::after').content)), ['""', '""', 'none']); await p.keyboard.press('Escape');
+  // The line of a good place is whole, and about half of a bad one's is gaps, whatever the tool.
+  await p.evaluate(() => { hangTime.openFree(); hangTime.hang([1, 3, 5, 7, 9, 11].flatMap(row => [1, 3, 5, 7, 9].map(c => ({ k: 'tape', c, row, r: 0, f: 0 })))); }); await hand.reach(await hand.middle('#drawer button'), await hand.at(5.5, 8)); await redrawn(p);
+  const lines = () => p.evaluate(() => [...hangTime.painter.sprites].filter(([key]) => key.startsWith('line/')).map(([key]) => key).join(' ')); assert.match(await lines(), /line\/wrench\/[^ ]*#ff5a3c\/0.1\/true/); await hand.send('touchCancel');
+  const share = await p.evaluate(() => ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map(k => { const P = hangTime.painter, inked = dashed => { P.outline({ k, c: 5, row: 7, r: 0, f: 0 }, '#ff5a3c', 0.1, { dashed }); const c = [...P.sprites].findLast(([key]) => key.startsWith(`line/${k}/`) && key.endsWith(`#ff5a3c/0.1/${dashed}`))[1].cv, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++; return n; }; return inked(true) / inked(false); }));
+  assert.ok(share.every(x => x > 0.35 && x < 0.65), `${share}`);
+  await p.context().close();
+}
+
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {
