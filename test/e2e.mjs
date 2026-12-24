@@ -479,6 +479,23 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// What it says about a miss is about where the ball landed, which is where the chalk line ends, and not about where it has
+// rolled to since.
+{
+  const p = await visit({ at: 27, got: { 1: 7 }, drops: { 27: 9, 47: 9, 15: 9, 38: 9 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } });
+  const miss = async (n, list) => { await p.evaluate(([n, l]) => { hangTime.openBoard(n); hangTime.hang(l); hangTime.press(); }, [n, list]); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); return p.evaluate(() => ({ say: document.getElementById('say').textContent, end: hangTime.state.chalk.at(-1), can: hangTime.state.board.can.x })); };
+  // This one lands well clear of the can, and then rolls into the side of it.
+  const wide = await miss(27, [{ k: 'tape', c: 2, row: 10, r: 2, f: 0 }]);
+  assert.equal(wide.say, 'Just wide. The chalk line is where it went.'); assert.ok(wide.end[0] > wide.can + 1.5 && wide.end[1] > 15.8, 'and the line goes all the way down');
+  let counted = 0;
+  for (const [n, list] of [[15, []], [38, []], [47, []], [47, [{ k: 'gun', c: 4, row: 6, r: 0, f: 0 }]], [27, []], [27, [{ k: 'tape', c: 8, row: 6, r: 4, f: 0 }]]]) {
+    const { say, end, can } = await miss(n, list), said = /^On the bench, (\d+) holes? (left|right) of the can\.$/.exec(say); if (!said) continue;
+    counted++; assert.deepEqual([+said[1], said[2]], [Math.max(1, Math.round(Math.abs(end[0] - can) - 0.78)), end[0] < can ? 'left' : 'right'], `board ${n}: ${say} ${end}`);
+  }
+  assert.ok(counted >= 3, `${counted} of them counted`);
+  await p.context().close();
+}
+
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {
@@ -545,7 +562,7 @@ await page.tap('#drip');
   assert.equal(await words(), 'You’ve done this one. One washer still up there. | Next board');
   await win(p); assert.equal(await p.isVisible('#onward'), false, 'the card has one'); await p.tap('#result .plain'); assert.equal(await words(), 'The chalk line is the run that worked. | Next board');
   await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await words(), 'You’ve done this one, washers and all. | Next board');
-  await miss(); assert.match(await words(), /^On the bench.* \| Next board$/); await p.tap('#drawer button'); assert.equal(await words(), '', 'nor with a tool selected');
+  await miss(); assert.match(await words(), /^Just wide.* \| Next board$/); await p.tap('#drawer button'); assert.equal(await words(), '', 'nor with a tool selected');
   await p.keyboard.press('Escape'); await p.tap('#onward'); assert.equal(await p.evaluate(() => hangTime.state.id), '13'); assert.equal(await p.isVisible('#onward'), false, 'board 13 is still to do');
   await p.evaluate(() => { hangTime.state.save.got[80] = 7; hangTime.openBoard(80); }); await breath(p); await p.tap('#onward'); assert.equal(await p.isVisible('#sheet'), true, 'from the last board, to the list');
   await p.context().close();

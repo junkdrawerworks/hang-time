@@ -547,7 +547,7 @@ function heard(kind, i, surface, speed, b) {
   if (speed < 0.9) { const v = Math.hypot(b.vx, b.vy); if (v > rolled) { rolled = v; rolledOn = surface; } return; }
   snd.hit(surface, speed, i >= 0 ? world.tools[i] : null);
   if (i >= 0) knock(i, speed);
-  if (kind === 'can') { rim = true; canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }
+  if (kind === 'can') { if (b.state === 'fall') rim = true; canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }
 }
 function knock(i, speed) { if (calm.matches) return; const j = jig.get(i) ?? { a: 0, v: 0 }; j.v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); jig.set(i, j); poke(); }
 
@@ -586,19 +586,19 @@ function halt() { // stop the run where it is, and leave its chalk line
   phase = 'hang'; chalk = trail; world = null; ball = null; snd.quiet(); dress();
 }
 function done() { // the ball has stopped being interesting
-  const b = ball, state = b.state;
+  const b = ball, state = b.state, [x] = trail[trail.length - 1]; // the ball has rolled on since it landed
   mark('end');
   chalk = trail; world = null; ball = null; snd.quiet();
   if (state === 'can') return won(b);
   phase = 'hang';
-  const miss = Math.abs(b.x - board.can.x) - CAN.half;
+  const miss = Math.abs(x - board.can.x) - CAN.half;
   const [line] = board.sol, there = learning() && up.find(t => t.c === line.c && t.row === line.row);
   if (learning() && there?.r !== line.r) say(there ? 'Tap the wrench, then pull the yellow handle until it fills the outline.' : FOLLOW);
   else if (state === 'stuck') { const last = lastHit(b); say(last === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : last ? `It’s sitting on ${THE[last]}.` : 'It isn’t going anywhere.'); }
   else if (rim) say('Off the can. So close.');
   else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
   else if (unmet()) { introduce(unmet()); keep(); }
-  else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${b.x < board.can.x ? 'left' : 'right'} of the can.`);
+  else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${x < board.can.x ? 'left' : 'right'} of the can.`);
   dress();
 }
 function lastHit(b) { let best = null, near = 0.6; for (const t of [...board.fixed, ...up]) { const d = away(t, b.x, b.y); if (d < near) { near = d; best = t.k; } } return best; }
@@ -697,7 +697,10 @@ function advance(dt) {
       acc -= DT;
       if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
       world.step();
-      if (mode !== 'free' && ball.state === 'fall' && ++steps % 4 === 0) trail.push([ball.x, ball.y]);
+      if (mode !== 'free' && !trail.end) { // the chalk line stops where the ball lands
+        if (ball.state !== 'fall') trail.end = ball.state;
+        if (++steps % 4 === 0 || trail.end) trail.push([ball.x, ball.y]);
+      }
     }
     const blow = world.guns.length ? (world.balls.some(b => b.blown) ? 2 : 1) : 0;
     snd.bed(rolled > 0.6 ? rolled : 0, rolledOn, blow);
