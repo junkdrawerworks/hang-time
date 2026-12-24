@@ -860,8 +860,8 @@ function won(b) {
   const firstTime = mode === 'board' && !isDone(id), had = tally().washers, clean = Object.values(save.got).every(g => g === 7);
   if (mode === 'board') { firstWin(save, id); if (firstTime || bits(got) > bits(best)) save.got[id] = got; }
   else {
-    const d = save.day[id] ?? {};
-    save.day[id] = { ...d, ...(isLate() && !d.done && { late: true }), done: true, drops: d.drops ?? n };
+    const { late, ...d } = save.day[id] ?? {}; // done again on its day, when they've flown back to where it's still that day, it isn't late any more
+    save.day[id] = { ...d, ...(isLate() && (late || !d.done) && { late: true }), done: true, drops: d.drops ?? n };
     if (d.got === undefined || bits(got) > bits(d.got)) Object.assign(save.day[id], { got, best: n, lines: save.lines[id] ?? 0 });
   }
   // The last board missing from a chapter, the last of them all, and the last washer each get a line of their own, once.
