@@ -249,9 +249,25 @@ async function win(p, n) { // board n with its own answer, or whatever's open
 {
   const p = await visit({ at: 'free', met: { free: 1 } }, { before: `(${byHand})(); window.struck = []; { const set = AudioParam.prototype.setValueAtTime; AudioParam.prototype.setValueAtTime = function (v, t) { if (v > 20) struck.push([Math.round(v), t]); return set.call(this, v, t); }; }` });
   await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 1, row: 9, r: 0, f: 0, s: 0 }, { k: 'wrench', c: 7, row: 9, r: 0, f: 0, s: 4 }])); await p.tap('#wall', { position: { x: 5, y: 60 } });
-  const struck = places => p.evaluate(places => { hangTime.state.balls.length = 0; window.struck.length = 0; for (const at of places) { hangTime.press(); Object.assign(hangTime.state.balls.at(-1), at); } for (let i = 0; i < 40 && !window.struck.length; i++) step(); return window.struck.slice(); }, places);
+  const struck = places => p.evaluate(places => { hangTime.state.balls.length = 0; for (const at of places) { hangTime.press(); Object.assign(hangTime.state.balls.at(-1), at); } window.struck.length = 0; for (let i = 0; i < 40 && !window.struck.length; i++) step(); return window.struck.slice(); }, places);
   const both = await struck([{ x: 2.5, y: 6.12 }, { x: 8.5, y: 6.22 }]), at = hz => both.find(([f]) => f === hz)?.[1]; assert.ok(at(784) && at(440), `both: ${both}`); assert.ok(at(784) > at(440) && at(784) - at(440) < 1 / 60, 'the higher ball a moment later');
   const met = await struck([{ x: 5, y: 5, vx: 3 }, { x: 6.5, y: 5, vx: -3 }]); assert.ok(met.length && !met.some(([f]) => f === 659), `two balls: ${met}`);
+  await p.context().close();
+}
+
+// Measured, since nobody hears it: five wrenches at once don't crackle, the can is the loudest thing there is, and through
+// something like a phone's speaker, which has nothing under 350 Hz, a refusal and a miss can still be heard beside a wrench.
+{
+  const p = await visit(), level = f => p.evaluate(async f => { // decibels: the peak, and the loudest tenth of a second on the phone
+    const RATE = 48000, listen = async make => { const O = new OfflineAudioContext(1, RATE * 2, RATE); Object.defineProperty(O, 'state', { get: () => 'running' }); await make(O); return (await O.startRendering()).getChannelData(0); };
+    const heard = await listen(async O => { window.AudioContext = function () { return O; }; const snd = await import('./js/sound.js?' + Math.random()); snd.wake(); O.suspend(0.5).then(() => { (0, eval)(f)(snd); O.resume(); }); }); // not at the very start: a compressor takes a moment to open
+    const phone = await listen(O => { const b = O.createBuffer(1, heard.length, RATE), s = O.createBufferSource(); b.copyToChannel(heard, 0); s.buffer = b; let end = s; for (let i = 0; i < 2; i++) { const h = O.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = 350; end = end.connect(h); } end.connect(O.destination); s.start(); });
+    let most = 0; for (let i = 0; i + 4800 < phone.length; i += 480) { let e = 0; for (let j = i; j < i + 4800; j++) e += phone[j] ** 2; most = Math.max(most, e / 4800); }
+    return [20 * Math.log10(heard.reduce((a, v) => Math.max(a, Math.abs(v)), 0)), 10 * Math.log10(most)];
+  }, f);
+  const [five] = await level('s => { for (let i = 0; i < 5; i++) s.hit("steel", 17, { s: i }, i); }'); assert.ok(five < -1, `five wrenches peak at ${five} dBFS`);
+  const [, wrench] = await level('s => s.hit("steel", 7, { s: 1 }, 0)'), [, hard] = await level('s => s.hit("steel", 14, { s: 1 }, 0)'), [, can] = await level('s => s.landed(false)'), [, no] = await level('s => s.nope()'), [, bench] = await level('s => s.hit("pine", 24, null, -3)');
+  assert.ok(can > hard && no > wrench - 16 && bench > wrench - 6, JSON.stringify({ wrench, hard, can, no, bench }));
   await p.context().close();
 }
 
@@ -767,7 +783,7 @@ await page.tap('#drip');
   // The can stops at a tool that's in its way, says so once, and shows which.
   const p = await visit({ at: 'free', free: '3.5|9,16.2|||w65e00|', met: { free: 1 } }), hand = await finger(p); await p.evaluate(() => { window.nopes = 0; const start = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { if (this.type === 'triangle') nopes++; return start.apply(this, a); }; hangTime.hang([{ k: 'wrench', c: 4, row: 14, r: 0, f: 0 }]); });
   const can = () => p.evaluate(() => hangTime.state.board.can.x), red = () => p.evaluate(() => { const v = document.getElementById('wall'), k = v.width / 12.84, d = v.getContext('2d').getImageData(4 * k, 14 * k, 5 * k, 4 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 70 && d[i + 1] < 110 && d[i + 2] < 80) n++; return n > 50; });
-  await hand.tap(...await hand.at(1, 3)); await hand.reach(await hand.at(9, 15.4), await hand.at(6, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can() > 7, await red(), await p.evaluate(() => nopes)], [true, true, 1]);
+  await hand.tap(...await hand.at(1, 3)); await hand.reach(await hand.at(9, 15.4), await hand.at(6, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can() > 7, await red(), await p.evaluate(() => nopes)], [true, true, 2]); // one refusal is two knocks
   await hand.send('touchMove', ...await hand.at(5, 15.4)); await hand.send('touchMove', ...await hand.at(10, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can(), await red()], [10, false]); await hand.send('touchEnd');
   await p.context().close();
 }

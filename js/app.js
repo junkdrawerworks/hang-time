@@ -568,7 +568,7 @@ const LONG = Math.round(8 / DT); // no board's own answer takes this long, and f
 function press() {
   if (mode === 'free') {
     if (!world) world = newWorld();
-    if (world.balls.length < 40) world.drop(board.drop);
+    if (world.balls.length < 40) { world.drop(board.drop); snd.leave(); }
     poke(); return;
   }
   if (phase === 'run') { halt(); return; }
@@ -576,7 +576,7 @@ function press() {
   older = chalk;
   sel = null; phase = 'run'; over = 0; trail = []; steps = 0; acc = 0; rim = false;
   save.drops[id] = (save.drops[id] ?? 0) + 1; keep();
-  world = newWorld(); ball = world.drop(board.drop); mark('drop');
+  world = newWorld(); ball = world.drop(board.drop); snd.leave(); mark('drop');
   trail.push([ball.x, ball.y]);
   say('');
   dress();

@@ -11,8 +11,10 @@ export function wake(make = true) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     try { ac = new AC(); } catch { return; }
+    // One evens out the loud and the quiet, and the other stops it short of crackling when several tools ring at once.
     const squash = ac.createDynamicsCompressor(); squash.threshold.value = -16; squash.ratio.value = 5;
-    out = ac.createGain(); out.gain.value = 0.8; out.connect(squash).connect(ac.destination);
+    const stop = ac.createDynamicsCompressor(); stop.threshold.value = -6; stop.ratio.value = 20; stop.knee.value = 0; stop.attack.value = 0.001; stop.release.value = 0.12;
+    out = ac.createGain(); out.gain.value = 0.55; out.connect(squash).connect(stop).connect(ac.destination);
     // Four seconds of noise, round and round. One second is short enough to hear it repeat.
     const noise = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const bed = (freq, q) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(out); s.start(); return { f, g }; };
@@ -49,17 +51,18 @@ const tick = (v, freq = 1800, len = 0.03) => {
 // Short wrenches ring high. Five sizes, five notes that can't clash.
 export const NOTES = [783.99, 659.26, 587.33, 523.25, 440];
 
+// A phone's speaker plays next to nothing under 350 Hz or so. Whatever thuds has a quieter part an octave or more up, for that.
 const HIT = {
   steel: (v, t) => { bar(NOTES[t?.s ?? 1], v * 0.34, 0.9); tick(v * 0.25, 4200, 0.012); },
   blade: v => { tone(620 + v * 160, v * 0.2, 1.1, { wob: 14, to: 560 }); tone(1730, v * 0.06, 0.5, { wob: 22 }); tick(v * 0.3, 3000, 0.02); },
   teeth: v => tick(v * 0.5, 2600, 0.03),
-  wood: v => { tone(210, v * 0.4, 0.09, { to: 150 }); tick(v * 0.3, 900); },
-  pine: v => { tone(150, v * 0.5, 0.11, { to: 95 }); tick(v * 0.35, 600, 0.04); },
-  tape: v => { tick(0.5, 1500, 0.02); tone(170, 0.3, 0.32, { type: 'triangle', to: 330, wob: 60 }); tone(520, 0.08, 0.2, { type: 'square', to: 260 }); },
+  wood: v => { tone(210, v * 0.3, 0.09, { to: 150 }); tone(560, v * 0.34, 0.08, { to: 430 }); tick(v * 0.6, 1500); },
+  pine: v => { tone(150, v * 0.5, 0.11, { to: 95 }); tone(430, v * 0.34, 0.09, { to: 300 }); tick(v * 0.9, 1100, 0.04); },
+  tape: v => { tick(0.7, 1800, 0.02); tone(230, 0.26, 0.34, { type: 'triangle', to: 460, wob: 60 }); tone(460, 0.3, 0.34, { type: 'triangle', to: 920, wob: 110 }); tone(520, 0.08, 0.2, { type: 'square', to: 260 }); },
   tin: v => { bar(930, v * 0.16, 0.22); tick(v * 0.3, 2600, 0.02); },
-  pipe: v => { tone(300, v * 0.34, 0.12, { to: 230 }); tick(v * 0.2, 1100); },
+  pipe: v => { tone(300, v * 0.34, 0.12, { to: 230 }); tone(740, v * 0.16, 0.1, { to: 600 }); tick(v * 0.3, 1500); },
   iron: v => { bar(270, v * 0.4, 0.25); tick(v * 0.4, 1900, 0.02); },
-  plastic: v => { tone(260, v * 0.3, 0.07, { to: 180 }); tick(v * 0.4, 1300, 0.03); },
+  plastic: v => { tone(260, v * 0.3, 0.07, { to: 180 }); tone(610, v * 0.24, 0.06, { to: 450 }); tick(v * 0.6, 1700, 0.03); },
   head: v => { bar(390, v * 0.4, 0.5); tick(v * 0.4, 2400, 0.02); },
   plate: v => { bar(1180, v * 0.12, 0.35); bar(1570, v * 0.08, 0.25, 0.03); tick(v * 0.3, 3200, 0.03); },
   can: v => { bar(700, v * 0.2, 0.3); tick(v * 0.3, 2200, 0.02); },
@@ -75,11 +78,12 @@ export function hit(surface, speed, tool, who = '', at = 0) {
 export function washer(n, at) { if (ready(at)) bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); }
 export function landed(all, at) { // into the can, rattling round
   if (!ready(at)) return;
-  [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.3 * 0.72 ** i, 0.3, at));
-  (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.17, 0.9, 0.42 + i * 0.1));
+  [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.56 * 0.72 ** i, 0.3, at));
+  (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.33, 0.9, 0.42 + i * 0.1));
 }
-export const thunk = () => { if (ready()) { tone(190, 0.25, 0.07, { to: 130 }); tick(0.25, 1500, 0.02); } };
-export const nope = () => { if (ready()) tone(140, 0.2, 0.12, { type: 'triangle', to: 100 }); };
+export const leave = () => { if (ready()) { tick(0.45, 3000, 0.015); bar(1250, 0.07, 0.12); } }; // out of the tin
+export const thunk = () => { if (ready()) { tone(190, 0.25, 0.07, { to: 130 }); tone(520, 0.16, 0.06, { to: 380 }); bar(1650, 0.05, 0.12, 0.012); tick(0.5, 1900, 0.02); } }; // onto its hooks
+export const nope = () => { if (ready()) for (const at of [0, 0.09]) tone(330, 0.2, 0.08, { type: 'triangle', to: 250, at }); }; // two short knocks, for no
 // The steady noises: a ball rolling, a saw's teeth, a heat gun running.
 export function bed(rolling, surface, blowing) {
   if (!live()) return;
