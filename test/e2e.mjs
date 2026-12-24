@@ -267,7 +267,7 @@ const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !
   await p.reload(); await p.waitForFunction(() => window.hangTime);
   assert.deepEqual([(await inFree(p)).id, (await inFree(p)).up], ['guest', 'tape,magnet'], 'a reload loses nothing');
   await p.evaluate(() => hangTime.hang(hangTime.state.up.slice(1)));
-  await p.tap('#menu'); assert.deepEqual(await p.locator('.card b').allInnerTexts(), ['Today’s board', 'Free hang', 'The wall you were sent']);
+  await p.tap('#menu'); assert.deepEqual(await p.locator('.card b').allInnerTexts(), ['Board 1', 'Today’s board', 'Free hang', 'The wall you were sent']);
   await p.tap('.card >> text=Free hang'); assert.deepEqual([(await inFree(p)).id, (await inFree(p)).up.split(',').length], ['free', 5]);
   await p.reload(); await p.waitForFunction(() => window.hangTime);
   const now = await keptIn(p); assert.deepEqual([now.free, now.guest, now.at], [own, '5.5|2,16.2|||m8300|', 'free'], 'their own wall is as it was');
@@ -333,6 +333,31 @@ const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !
   }
   assert.ok(Math.abs(await size() - before) < 8, `the save went from ${before} to ${await size()}`);
   await p.context().close();
+}
+
+// Whatever else is opened, the game knows which board they were on.
+{
+  const got = Object.fromEntries([...Array(36).keys()].map(i => [i + 1, 7])), cards = p => p.locator('.card b').allInnerTexts();
+  const p = await visit({ at: 1, got }), here = () => p.locator('.tags .here').allInnerTexts();
+  await p.evaluate(() => hangTime.openBoard(33)); await p.tap('#menu'); assert.deepEqual([(await here()).join().trim(), (await cards(p))[0]], ['33', 'Today’s board']); await p.tap('.close');
+  for (const other of ['openDay', 'openFree']) {
+    await p.evaluate(f => hangTime[f](), other); await p.reload(); await p.waitForFunction(() => window.hangTime);
+    await p.tap('#menu'); assert.deepEqual([(await here()).join().trim(), (await cards(p))[0]], ['33', 'Board 33'], other);
+    assert.equal(await p.evaluate(() => { const b = document.querySelector('.card').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), true, 'in sight');
+    await p.tap('.card'); assert.equal(await p.evaluate(() => hangTime.state.id), '33');
+  }
+  // After the day's board, with every washer in, the way back is on the card. With some missing it's another go.
+  await p.evaluate(() => hangTime.openDay()); await win(p); assert.equal(await p.locator('#result .plain').innerText(), 'Back to board 33');
+  for (const [width, height] of [[390, 844], [360, 640], [320, 568], [844, 390]]) { // the card is as tall as what's in it
+    await p.setViewportSize({ width, height });
+    assert.equal(await p.evaluate(() => { const r = document.getElementById('result'), box = r.getBoundingClientRect(), go = r.querySelector('.go').getBoundingClientRect(); return r.scrollHeight <= r.clientHeight && go.bottom < box.bottom && go.right < box.right && box.top > 0; }), true, `the card at ${width} by ${height}`);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.tap('#result .plain'); assert.deepEqual(await p.evaluate(() => [hangTime.state.mode, hangTime.state.id]), ['board', '33']);
+  await p.context().close();
+  // A save from before this was kept, left on the day's board: the first one that isn't done, after the furthest.
+  const q = await visit({ at: 'day', got: { 1: 7, 2: 7, 5: 3 } }); await q.tap('#menu'); assert.equal((await cards(q))[0], 'Board 6'); await q.tap('.card'); assert.equal(await q.evaluate(() => hangTime.state.id), '6');
+  await q.context().close();
 }
 
 // The time between balls goes with a wall: kept, undone, and sent in a link, with the seconds beside the slider.

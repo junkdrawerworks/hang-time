@@ -3,7 +3,8 @@
 //
 // got: board → which washers, on its best run (bits). up: board → what's hanging. lines: board → outlines shown.
 // drops: board → drops so far. won: board → how many the first win took (see firstWin). set: which release's boards the
-// numbers mean (SET in js/boards.js). at: what's open, a board's number, 'day', 'free' or 'guest'. free: their own wall in
+// numbers mean (SET in js/boards.js). at: what's open, a board's number, 'day', 'free' or 'guest'. last: the
+// numbered board they were on last, whatever is open. free: their own wall in
 // Free hang, packed (js/code.js). guest: the last one that came by link.
 //
 // Something new in here needs a line in read(), which has to cope with anything, and a rule in fold().
@@ -12,7 +13,7 @@ import { SET, REDONE } from './boards.js';
 export const KEY = 'hang-time.v1';
 export const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1); // how many washers
 const fresh = () => ({ set: SET, at: 1, got: {}, up: {}, lines: { 1: 1 }, drops: {}, won: {}, met: {}, day: {}, sound: true, free: '', guest: '' });
-const KNOWN = Object.keys(fresh());
+const KNOWN = [...Object.keys(fresh()), 'last'];
 const isMap = x => !!x && typeof x === 'object' && !Array.isArray(x);
 const isNumber = x => typeof x === 'number' && Number.isFinite(x);
 const parse = text => { try { const x = JSON.parse(text); return isMap(x) ? x : null; } catch { return null; } };
@@ -34,6 +35,8 @@ export function read(text, set = SET, redone = REDONE) {
   for (const k of ['free', 'guest']) if (typeof save[k] !== 'string') save[k] = '';
   if (typeof save.sound !== 'boolean') save.sound = true;
   if (!['day', 'free', 'guest'].includes(save.at)) save.at = Math.max(1, Math.round(+save.at) || 1);
+  const last = Math.round(+(save.last ?? had?.at)); // before last was kept, at says it if a board was open
+  if (last >= 1) save.last = last; else delete save.last;
   for (const s of Object.keys(redone)) if (s > from) for (const n of redone[s]) for (const k of ['up', 'lines', 'drops', 'won']) delete save[k][n];
   save.lines[1] ??= 1;
   save.set = Math.max(from, set);
@@ -59,6 +62,7 @@ export function fold(save, text, mine = new Map(), set = SET, redone = REDONE) {
   for (const n of Object.keys(other.day)) save.day[n] = oneDay(save.day[n] ?? {}, other.day[n]);
   Object.assign(save.met, other.met);
   for (const k of ['free', 'guest']) if (other[k] && !ours(k)) save[k] = other[k];
+  if (save.last === undefined && other.last) save.last = other.last;
   for (const k of Object.keys(other)) if (!KNOWN.includes(k)) save[k] = other[k]; // a newer release's, kept for it
 }
 // One day's board, played in both: done if either did it, in the fewest drops, with the better run's washers.

@@ -69,6 +69,7 @@ const dayNo = key => Math.round((Date.parse(key + 'T00:00Z') - Date.parse(DAY_ON
 const dayName = (key, long) => new Date(key + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
 const chapterOf = n => CHAPTERS.find(c => n >= c.from && n <= c.to);
 const furthest = () => Math.max(0, ...Object.keys(save.got).filter(k => /^\d+$/.test(k)).map(Number));
+const lastBoard = () => Math.min(BOARDS.length, save.last ?? furthest() + 1); // the numbered one to go back to
 const isOpen = n => n <= furthest() + 3 || CHAPTERS.some(c => c.from === n);
 
 function say(text) { $('say').textContent = text; }
@@ -85,7 +86,7 @@ function strip() {
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function openBoard(n) {
-  mode = 'board'; id = String(Math.min(BOARDS.length, Math.max(1, n))); save.at = +id;
+  mode = 'board'; id = String(Math.min(BOARDS.length, Math.max(1, n))); save.at = save.last = +id;
   start(unpack(BOARDS[+id - 1]));
   $('where').textContent = `Board ${id}`;
   greet();
@@ -523,7 +524,8 @@ function won(b) {
   box.querySelector('.row').append(...washersRow(got));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', f); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
-  btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); sayAgain(); });
+  if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
+  else btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); sayAgain(); });
   box.hidden = false;
   main.focus({ preventScroll: true });
 }
@@ -659,8 +661,9 @@ function fill() {
   page.replaceChildren();
   const top = el('div', 'top', `<h1>Hang Time</h1><button type="button" class="close" aria-label="Back to the wall">${X}</button>`);
   top.querySelector('button').addEventListener('click', shut);
-  const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak();
+  const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = lastBoard();
   const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { f(); shut(); }); modes.append(b); };
+  if (mode !== 'board') card(`Board ${here}`, save.last || furthest() ? 'Carry on where you were.' : 'The first one. Start here.', () => openBoard(here));
   card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done in ${plural(d.drops, 'drop')}${run > 1 ? `, ${run} days running` : ''}.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
   if (unpack(save.guest)?.sol.length) card('The wall you were sent', 'It came in a link. Change what you like: yours is still in Free hang.', () => openFree('guest'));
@@ -671,7 +674,7 @@ function fill() {
     for (let n = c.from; n <= c.to; n++) {
       const b = el('button'), got = save.got[n]; b.type = 'button'; b.append(String(n));
       const dots = el('em'); for (let i = 0; i < 3; i++) dots.append(el('i', got !== undefined && i < bits(got) ? 'has' : '')); b.append(dots);
-      b.classList.toggle('done', got !== undefined); b.classList.toggle('here', mode === 'board' && +id === n);
+      b.classList.toggle('done', got !== undefined); b.classList.toggle('here', here === n); if (here === n) b.setAttribute('aria-current', 'true');
       b.disabled = !isOpen(n);
       b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers${save.won[n] ? `, first time on drop ${save.won[n]}` : ''}` : isOpen(n) ? '' : ', not open yet'}`);
       b.addEventListener('click', () => { openBoard(n); shut(); });
@@ -689,8 +692,7 @@ function open() {
   if (!$('sheet').hidden) return;
   halt(); dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   fill(); $('sheet').hidden = false; $('sheet').scrollTop = 0;
-  $('page').querySelector('.here')?.scrollIntoView({ block: 'center' });
-  if ((furthest() < 6)) $('sheet').scrollTop = 0;
+  if (mode === 'board' && furthest() >= 6) $('page').querySelector('.here')?.scrollIntoView({ block: 'center' }); // from anywhere else, the first card goes back to it
   $('app').inert = true;
   try { if (history.state?.__edgeGuard && guard.adopt()) history.replaceState({ sheet: 1 }, ''); else history.pushState({ sheet: 1 }, ''); } catch { /* no history in here */ }
   $('page').querySelector('.close').focus({ preventScroll: true });

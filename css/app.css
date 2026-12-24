@@ -75,7 +75,8 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #drop:active { transform: translateY(3px); box-shadow: inset 0 2px 0 rgba(255, 255, 255, .55), 0 1px 0 var(--yellow-deep); }
 #drop.stop { background: #e6e0cf; box-shadow: inset 0 2px 0 #fff, 0 4px 0 #a59c84; }
 
-#result { position: absolute; inset: 0 10px 10px; border-radius: 10px; background: #f1dfb2; color: var(--ink); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 14px; box-shadow: 0 6px 16px rgba(40, 4, 0, .5); animation: up .28s cubic-bezier(.2, 1.2, .4, 1); }
+/* Over the chest, and further up when there's more to say than fits. */
+#result { position: absolute; inset: auto 10px 10px; min-height: calc(100% - 10px); border-radius: 10px; background: #f1dfb2; color: var(--ink); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 14px; box-shadow: 0 6px 16px rgba(40, 4, 0, .5); animation: up .28s cubic-bezier(.2, 1.2, .4, 1); }
 @keyframes up { from { transform: translateY(40%); opacity: 0; } }
 #result h2 { margin: 0; font: 400 20px/1.1 var(--display); text-wrap: balance; }
 #result p { margin: 3px 0 0; font-size: 15px; color: #4b4128; }
@@ -84,7 +85,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #result .go { display: grid; gap: 7px; }
 .big { background: linear-gradient(180deg, #ffd765, var(--yellow) 45%, #f0ab18); color: var(--ink); font-family: var(--display); font-size: 16px; padding: 11px 16px; border-radius: 9px; box-shadow: inset 0 2px 0 rgba(255, 255, 255, .55), 0 3px 0 var(--yellow-deep); }
 .copy { width: 150px; font: 600 14px Barlow, sans-serif; padding: 9px 8px; border-radius: 8px; border: 2px solid var(--ink); background: #fff; color: var(--ink); user-select: text; -webkit-user-select: text; }
-.plain { padding: 8px 14px; border-radius: 9px; border: 2px solid currentColor; font-weight: 700; }
+.plain { padding: 8px 11px; border-radius: 9px; border: 2px solid currentColor; font-weight: 700; white-space: nowrap; }
 
 /* The boards, as hang tags on a wall of their own. */
 #sheet { position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; background: #5b978d radial-gradient(circle at 14px 14px, #173a36 2.6px, transparent 3.2px) 0 0 / 28px 28px; color: var(--teal-deep); }
@@ -133,7 +134,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
   #drawer { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 96px; flex: 0 1 auto; min-height: 60px; overflow: auto; }
   #drawer button { max-width: none; }
   #drop { flex: 0 0 68px; font-size: 26px; }
-  #result { inset: auto 0 auto; top: 0; grid-template-columns: 1fr; padding: 18px; gap: 14px; }
+  #result { inset: 0 0 auto; min-height: 0; grid-template-columns: 1fr; padding: 18px; gap: 14px; }
   #result h2 { font-size: 25px; } #result .go { grid-auto-flow: column; justify-content: start; }
 }
 @media (min-width: 620px) and (min-aspect-ratio: 11/10) and (max-height: 520px) { /* a phone on its side */
@@ -150,5 +151,5 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
   header { gap: 5px; } .tag { padding-left: 24px; padding-right: 9px; } .tag::before { left: 9px; }
   #got { gap: 2px; } .w { width: 17px; height: 17px; } .tools-right { gap: 4px; }
 }
-@media (max-width: 359px) { header { padding-left: 6px; padding-right: 7px; } #loose { gap: 5px; } #loose button { padding: 0 8px; } }
+@media (max-width: 359px) { header { padding-left: 6px; padding-right: 7px; } #loose { gap: 5px; } #loose button { padding: 0 8px; } #result h2 { font-size: 17px; } }
 @media (prefers-reduced-motion: reduce) { #result { animation: none; } }

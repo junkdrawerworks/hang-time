@@ -91,13 +91,14 @@ test('the first win keeps how many drops it took, once', () => {
   assert.deepEqual(read(JSON.stringify(s), SET + 1, { ...REDONE, [SET + 1]: [15] }).won, { 13: 4 }, 'and goes when the board is remade again');
 });
 test('two copies open at once: nothing that was won goes, and what’s hanging is as it was last left', () => {
-  const page = x => read(JSON.stringify({ set: SET, ...x })), into = (a, b, mine) => { fold(a, JSON.stringify({ set: SET, ...b }), mine); return a; };
+  const page = x => read(JSON.stringify({ set: SET, at: 3, ...x })), into = (a, b, mine) => { fold(a, JSON.stringify({ set: SET, ...b }), mine); return a; };
   // The one that did it: a page open since board 2, and a save that has got to board 5.
-  const s = into(page({ at: 3, sound: false, got: { 1: 7, 2: 3 }, drops: { 1: 1, 2: 9 }, won: { 2: 4 }, lines: { 1: 1, 2: 1 }, met: { wrench: 1 } }),
-    { at: 6, sound: true, got: { 1: 1, 2: 5, 3: 7, 4: 0, 5: 7 }, drops: { 2: 2, 5: 3 }, won: { 2: 6, 5: 3 }, lines: { 1: 1, 2: 2 }, met: { saw: 1 } });
+  const s = into(page({ at: 3, last: 3, sound: false, got: { 1: 7, 2: 3 }, drops: { 1: 1, 2: 9 }, won: { 2: 4 }, lines: { 1: 1, 2: 1 }, met: { wrench: 1 } }),
+    { at: 6, last: 6, sound: true, got: { 1: 1, 2: 5, 3: 7, 4: 0, 5: 7 }, drops: { 2: 2, 5: 3 }, won: { 2: 6, 5: 3 }, lines: { 1: 1, 2: 2 }, met: { saw: 1 } });
   assert.deepEqual(s.got, { 1: 7, 2: 3, 3: 7, 4: 0, 5: 7 }, 'the run with more washers');
   assert.deepEqual([s.drops, s.won, s.lines, s.met], [{ 1: 1, 2: 9, 5: 3 }, { 2: 4, 5: 3 }, { 1: 1, 2: 2 }, { wrench: 1, saw: 1 }]);
-  assert.deepEqual([s.at, s.sound], [3, false], 'where this page is, and its sound, are its own');
+  assert.deepEqual([s.at, s.last, s.sound], [3, 3, false], 'where this page is, and its sound, are its own');
+  assert.equal(into(page({ at: 'day' }), { at: 6, last: 6 }).last, 6);
   // Walls: the stored one, unless this page has changed that one since it last wrote.
   const walls = { up: { 5: 'theirs', 6: 'theirs' }, free: 'theirs', guest: 'theirs' }, own = { up: { 5: 'ours', 6: 'ours', 7: 'ours' }, free: 'ours', guest: 'ours' };
   let w = into(page(own), walls, new Map([['5', true], ['6', false]]));
@@ -130,14 +131,16 @@ test('an old copy left open can’t bring a remade board’s tools and outlines 
 test('a damaged save opens with whatever in it is still good', () => {
   const good = { set: SET, at: 13, got: { 1: 7, 12: 3 }, up: { 13: 'w46n0' }, lines: { 1: 1 }, drops: { 1: 1, 13: 2 }, won: { 12: 4 }, met: { wrench: 1 }, day: { '2026-12-24': { done: true, drops: 3, got: 3 } }, sound: true, free: '3.5|9,16.2|||s4610|' };
   const fine = read(JSON.stringify(good));
+  assert.equal(fine.last, 13, 'from before last was kept: the board that was open');
   const empty = { got: {}, up: {}, lines: { 1: 1 }, drops: {}, won: {}, met: {}, day: {} };
   for (const k of Object.keys(empty)) for (const bad of [null, 3, 'x', [], true]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad })), { ...fine, [k]: empty[k] }, `${k}: ${JSON.stringify(bad)}`);
   for (const [k, bad, now] of [
     ['up', { 13: 'w46n0', 14: 5, 15: null, 16: ['w46n0'] }, good.up], ['got', { 1: 7, 12: 3, 13: null, 14: 'x' }, good.got], ['lines', { 1: null, 13: {} }, { 1: 1 }],
     ['day', { ...good.day, '2026-12-25': null, '2026-12-26': 7, '2026-12-27': { done: true, drops: null, got: 'x' } }, { ...good.day, '2026-12-27': { done: true } }],
-    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'], ['at', 'guest', 'guest'],
+    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'], ['at', 'guest', 'guest'], ['last', 7.4, 7], ['last', 'x', undefined], ['last', -2, undefined], ['last', null, 13],
     ['free', 7, ''], ['free', null, ''], ['guest', 7, ''], ['guest', undefined, ''], ['sound', 'yes', true], ['sound', false, false], ['set', null, SET], ['set', 'x', SET],
   ]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad }))[k], now, `${k}: ${JSON.stringify(bad)}`);
+  for (const at of ['day', 'free', undefined]) assert.equal('last' in read(JSON.stringify({ ...good, at })), false);
   for (const half of [JSON.stringify(good).slice(0, 90), 'null', '[]', '7', '"x"', '{']) { assert.ok(damaged(half)); assert.deepEqual(read(half), read(null)); }
   for (const none of [null, '', '{}', JSON.stringify(good)]) assert.ok(!damaged(none));
 });
