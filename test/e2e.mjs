@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { SET } from '../js/boards.js';
+import { RING } from '../js/sim.js';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -87,26 +88,19 @@ async function swipe(from, to, steps = 8) {
 }
 const landed = () => page.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 });
 
-// Board 1: drag the wrench from the drawer onto its outline, drop, and it's in.
+// Board 1 does what it says: drag the wrench up onto its outline, let go, tap Drop, and it's in. The wrench comes out of
+// the drawer sloping the other way.
 let s = await state();
-assert.deepEqual([s.mode, s.id, s.up.length], ['board', '1', 0]);
+assert.deepEqual([s.mode, s.id, s.up.length, s.say], ['board', '1', 0, 'Drag the wrench up onto its outline, then tap Drop.']);
 const want = s.sol[0];
-// A finger holds a tool from the drawer by its middle, and a little below it. A wrench's middle is 1.5 along from its hook.
-
-await swipe(await middle('#drawer button'), await at(want.c + 2, want.row + 3));
+// A finger holds a tool from the drawer by its middle, and a hole and a half below it. A wrench's middle is 1.5 along
+// from its hook.
+const middleOfWrench = t => { const [x, y] = RING[t.r], l = Math.hypot(x, y); return [t.c + 0.5 + 1.5 * x / l, t.row + 0.5 + 1.5 * y / l]; };
+{ const [x, y] = middleOfWrench(want); await swipe(await middle('#drawer button'), await at(x, y + 1.5)); }
 s = await state();
-assert.equal(s.up.length, 1, 'the wrench is on the wall');
+assert.deepEqual(s.up, [want], 'on its outline, and swung to match');
 assert.equal(s.sel, 'wrench', 'and selected');
-assert.ok(Math.abs(s.up[0].c - want.c) <= 2 && Math.abs(s.up[0].row - want.row) <= 2, `near where it was let go: ${JSON.stringify(s.up)}`);
 assert.equal(await page.locator('#drawer button.out').count(), 1, 'the drawer is empty');
-// Drag it the rest of the way, then swing it with the buttons to match.
-if (s.up[0].c !== want.c || s.up[0].row !== want.row) {
-  const grab = await at(s.up[0].c + 0.5, s.up[0].row + 0.5);
-  await swipe(grab, await at(want.c + 0.5, want.row + 0.5));
-}
-for (let i = 0; i < 24 && (await state()).up[0].r !== want.r; i++) await page.tap('[data-do="on"]');
-s = await state();
-assert.deepEqual([s.up[0].c, s.up[0].row, s.up[0].r], [want.c, want.row, want.r], 'on its outline');
 await page.tap('#drop');
 assert.equal((await state()).phase, 'run');
 await landed();
@@ -234,6 +228,38 @@ for (const before of [() => { Storage.prototype.setItem = () => { throw new DOME
   assert.doesNotMatch(await said(), lost);
   await win(p, 1); await p.tap('#result .big'); assert.match(await said(), lost);
   await win(p, 2); await p.tap('#result .big'); assert.doesNotMatch(await said(), lost);
+  await p.context().close();
+}
+
+// An outline holds a tool: what's let go on it takes its place and its swing.
+{
+  const p = await visit({ at: 3, got: { 1: 7, 2: 7 }, lines: { 1: 1, 3: 1 }, met: { wrench: 1 } }), c = await p.context().newCDPSession(p);
+  const spot = (x, y) => p.evaluate(([x, y]) => { const b = document.getElementById('wall').getBoundingClientRect(), k = b.width / 12.84; return [b.left + (x + 0.42) * k, b.top + (y + 1.3) * k]; }, [x, y]);
+  const send = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const drag = async (from, to) => { await send('touchStart', ...from); for (let i = 1; i <= 8; i++) await send('touchMove', from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8); await p.waitForTimeout(120); await send('touchMove', to[0], to[1] + 1); await send('touchEnd'); await p.waitForTimeout(60); };
+  const tile = async () => { const b = await p.locator('#drawer button').first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const up = () => p.evaluate(() => hangTime.state.up.map(t => ({ ...t }))), [line] = await p.evaluate(() => hangTime.state.board.sol), [mx, my] = middleOfWrench(line);
+  // Over it by the middle, though the hook is at the other end of it; a hole and a bit away; and by the hook.
+  for (const [dx, dy] of [[0, 0], [1.1, 0.9], [-1, 1]]) { await p.evaluate(() => hangTime.hang([])); await drag(await tile(), await spot(mx + dx, my + dy + 1.5)); assert.deepEqual(await up(), [line], `let go ${dx}, ${dy} off`); }
+  // From further off it goes where it was put, at its own swing.
+  await p.evaluate(() => hangTime.openBoard(3)); await p.evaluate(() => hangTime.hang([])); await drag(await tile(), await spot(mx, my + 4.5)); assert.notDeepEqual(await up(), [line]);
+  // One that's up already can be tried a hole over. On the outline's own hole it takes the swing.
+  await p.evaluate(l => hangTime.hang([{ ...l, row: l.row + 3 }]), line); const grab = async t => spot(...middleOfWrench(t));
+  let [t] = await up(); await drag(await grab(t), await spot(middleOfWrench(line)[0], middleOfWrench(line)[1] + 1)); [t] = await up(); assert.deepEqual([t.c, t.row, t.r], [line.c, line.row + 1, line.r]);
+  await p.evaluate(l => hangTime.hang([{ ...l, row: l.row + 1, r: (l.r + 23) % 24 }]), line); [t] = await up(); const [gx, gy] = middleOfWrench(t); await drag(await spot(gx, gy), await spot(gx, gy - 1)); assert.deepEqual(await up(), [line]);
+  // A tap in the drawer hangs it there too, and so does Enter.
+  await p.evaluate(() => hangTime.hang([])); await p.tap('#drawer button'); assert.deepEqual(await up(), [line]);
+  await p.evaluate(() => hangTime.hang([])); await p.focus('#drawer button'); await p.keyboard.press('Enter'); assert.deepEqual(await up(), [line]);
+  // Board 1, with the wrench swung off its outline or hung somewhere else, says what to do about it.
+  const miss = async list => { await p.evaluate(l => { hangTime.hang(l); hangTime.press(); }, list); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); return p.locator('#say').innerText(); };
+  await p.evaluate(() => { delete hangTime.state.save.got[1]; hangTime.openBoard(1); }); const [one] = await p.evaluate(() => hangTime.state.board.sol);
+  assert.equal(await miss([{ ...one, r: 1 }]), 'Tap the wrench, then pull the yellow handle until it fills the outline.');
+  for (const list of [[], [{ ...one, row: one.row + 1, r: 1 }]]) assert.equal(await miss(list), 'Drag the wrench up onto its outline, then tap Drop.');
+  // The washers are explained on the first card with one missing, and only there.
+  const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n), card = () => p.locator('#result p').innerText();
+  await p.evaluate(() => { hangTime.state.save.got = { 1: 7 }; hangTime.openBoard(2); }); assert.equal(await p.locator('#say').innerText(), 'Pull the yellow handle, or tap the tool again, to swing it.');
+  await spoil(2); await win(p); assert.match(await card(), /drop\. Two washers still up there\. They’re extras\.$/i);
+  await p.evaluate(() => hangTime.openBoard(3)); await spoil(1); await win(p); assert.match(await card(), /\. One washer still up there\.$/);
   await p.context().close();
 }
 

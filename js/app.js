@@ -196,11 +196,14 @@ function newDay() {
   refill();
 }
 
+// The first board, until it's done: whoever is on it may never have seen the game before.
+const learning = () => mode === 'board' && id === '1' && save.got[1] === undefined;
+const FOLLOW = 'Drag the wrench up onto its outline, then tap Drop.';
 function greet() {
   const fresh = board.bag.find(k => !save.met[k]);
-  if (mode === 'board' && id === '1' && !save.got[1]) say('Drag the wrench up onto its outline, then tap Drop.');
+  if (learning()) say(FOLLOW);
+  else if (id === '2' && save.got[2] === undefined) say('Pull the yellow handle, or tap the tool again, to swing it.');
   else if (fresh) say(DOES[fresh]);
-  else if (id === '2') say('The brass washers are extras. Pick them up on the way down.');
   else if (id === '3') say('Stuck? The dashed button up top paints an outline where a tool goes.');
   else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
   else say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang${board.fixed.some(t => t.k !== 'shelf') ? '. The taped ones stay put.' : '.'}`);
@@ -305,14 +308,29 @@ function settle(t, fx, fy, far = 1.7) {
   for (const [, c, row] of at) { const n = { ...t, c, row }; if (!misfit(n, others(t), board.can)) return n; }
   return null;
 }
+// The outlines that are painted for a tool like this one, where nothing's hanging yet and there's room.
+const painted = () => mode === 'free' ? [] : board.sol.slice(0, save.lines[id] ?? 0);
+const linesFor = t => painted().filter(o => o.k === t.k && !misfit(o, others(t), board.can));
+const onto = (t, o) => ({ ...t, c: o.c, row: o.row, r: o.r, f: o.f });
+// Where a tool goes if it's let go with its hook at fx, fy, or null. On an outline it takes the outline's swing as well,
+// so that following the line is enough. One that's fresh out of the drawer does from anywhere near it, by the hook or by
+// the middle. One that has been up goes one hole over if that's where it's put, so that can be tried.
+function landing(t, fx, fy, fresh, no) {
+  const lines = linesFor(t), [mx, my] = middleOf(t), on = (c, row) => lines.find(o => o.c === c && o.row === row);
+  const off = o => { const [ox, oy] = middleOf(o), dx = o.c + 0.5 - fx, dy = o.row + 0.5 - fy; return Math.min(Math.hypot(dx, dy), Math.hypot(dx + ox - mx, dy + oy - my)); };
+  const near = fresh && lines.filter(o => off(o) <= 1.6).sort((a, b) => off(a) - off(b))[0], own = near || on(t.c, t.row);
+  if (own) return onto(t, own);
+  const n = no ? settle(t, fx, fy) : { ...t }, there = n && on(n.c, n.row);
+  return there ? onto(t, there) : n;
+}
 function take(k, s) { // a tool out of the drawer, in the hand
   const t = { k, c: 5, row: 6, r: 0, f: 0, ...(lastTurn[k] ?? { r: { wrench: 1, saw: 1, tape: 2, gun: 21, hammer: 0 }[k] ?? 0, f: 0 }) };
   if (s !== undefined) t.s = +s;
   return t;
 }
-function hangSomewhere(k, s) { // tapped, or picked with the keyboard: hang it near the middle
+function hangSomewhere(k, s) { // tapped, or picked with the keyboard: hang it on its outline, or near the middle
   if (mode !== 'free' && left(k) < 1) { sel = up.find(t => t.k === k) ?? null; dress(); return; }
-  const t = take(k, s), n = settle(t, 5, 6.5, 12);
+  const t = take(k, s), line = linesFor(t)[0], n = line ? onto(t, line) : settle(t, 5, 6.5, 12);
   if (!n) { snd.nope(); tell('There’s no room for it.'); return; }
   halt();
   up.push(n); sel = n; snd.thunk(); moved(n);
@@ -400,7 +418,7 @@ addEventListener('pointermove', e => {
     drag.out = e.clientY > $('chest').getBoundingClientRect().top + 30 && !wideLayout.matches || x < -1.4 || x > W + 1.4;
     drag.t.c = Math.min(COLS - 1, Math.max(0, Math.round(drag.fx - 0.5))); drag.t.row = Math.min(ROWS - 1, Math.max(0, Math.round(drag.fy - 0.5)));
     drag.no = fits(drag.t);
-    drag.to = drag.no ? settle(drag.t, drag.fx, drag.fy) : { ...drag.t };
+    drag.to = landing(drag.t, drag.fx, drag.fy, drag.fresh || learning(), drag.no);
   } else if (drag.swing) {
     const t = drag.swing, vx = x - t.c - 0.5, vy = y - t.row - 0.5, l = Math.hypot(vx, vy);
     if (l > 0.4) {
@@ -426,7 +444,7 @@ function letGo(e, cancelled) {
     if (!d.moved) { if (d.had && TOOLS[t.k].turn) swing(t, 1); else dress(); return; } // tapped again: swing it one hole on
     if (cancelled && !d.fresh) Object.assign(t, d.from);
     else if (cancelled || d.out) { if (d.fresh) dress(); else takeDown(t); return; }
-    else if (d.to) { t.c = d.to.c; t.row = d.to.row; if (d.fresh) up.push(t); sel = t; snd.thunk(); }
+    else if (d.to) { Object.assign(t, d.to); if (d.fresh) up.push(t); sel = t; snd.thunk(); }
     else { snd.nope(); const why = WONT[d.no]; if (!d.fresh) Object.assign(t, d.from); sel = null; moved(); if (why) tell(why); return; }
     moved(t);
     return;
@@ -509,7 +527,9 @@ function done() { // the ball has stopped being interesting
   if (state === 'can') return won(b);
   phase = 'hang';
   const miss = Math.abs(b.x - board.can.x) - CAN.half;
-  if (state === 'stuck') { const last = lastHit(b); say(last === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : last ? `It’s sitting on ${THE[last]}.` : 'It isn’t going anywhere.'); }
+  const [line] = board.sol, there = learning() && up.find(t => t.c === line.c && t.row === line.row);
+  if (learning() && there?.r !== line.r) say(there ? 'Tap the wrench, then pull the yellow handle until it fills the outline.' : FOLLOW);
+  else if (state === 'stuck') { const last = lastHit(b); say(last === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : last ? `It’s sitting on ${THE[last]}.` : 'It isn’t going anywhere.'); }
   else if (rim) say('Off the can. So close.');
   else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
   else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${b.x < board.can.x ? 'left' : 'right'} of the can.`);
@@ -521,7 +541,8 @@ function won(b) {
   phase = 'won'; older = null;
   lastGot = b.got;
   const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
-  if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
+  const extras = got !== 7 && mode === 'board' && !save.met.washers && Object.values(save.got).every(g => g === 7); // the first time one is left up there
+  if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; if (extras) save.met.washers = 1; }
   else {
     const d = save.day[id] ?? {};
     save.day[id] = { ...d, done: true, drops: d.drops ?? n };
@@ -533,7 +554,7 @@ function won(b) {
   const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
   const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (first ? ` First time: drop ${first}.` : '');
   const late = mode === 'day' && id < today(); // it's gone midnight
-  const more = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : '';
+  const more = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
   box.querySelector('h2').textContent = missing ? 'In the can.' : 'In the can, washers and all.';
@@ -632,7 +653,7 @@ function advance(dt) {
 function paint(time) {
   const p = painter, running = !!world, fixed = board.fixed;
   p.background();
-  for (const t of board.sol.slice(0, mode === 'free' ? 0 : save.lines[id] ?? 0)) p.outline(t);
+  for (const t of painted()) p.outline(t);
   if (drag?.to && drag.moved && !drag.out) p.outline(drag.to, '#ffd35c', 0.07);
   const line = running && mode !== 'free' ? trail : chalk;
   if (older) p.trail(older, { alpha: 0.28 }); // so what a change did can be seen
