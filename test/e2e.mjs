@@ -1097,7 +1097,29 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
     for (let i = 1; i <= 10; i++) await hand.send('touchMove', ...round(Math.PI / 6 * i / 10)); assert.equal(await now(), 'tape,2', `from ${ox}, ${oy}`); for (let i = 9; i >= 0; i--) await hand.send('touchMove', ...round(Math.PI / 6 * i / 10)); await hand.send('touchEnd'); assert.equal(await now(), 'tape,0');
   }
   await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 2, row: 5, r: 0, f: 0 }, { k: 'tape', c: 7, row: 5, r: 0, f: 0 }])); await hand.tap(...await hand.at(4, 5.5)); assert.equal(await now(), 'wrench,0,0');
-  await hand.tap(...await hand.at(6.65, 5.5)); assert.equal(await now(), 'wrench,0,0', 'the handle'); await hand.tap(...await hand.at(7.3, 5.5)); assert.equal(await now(), 'tape,0,0', 'the tape beside it');
+  await hand.tap(...await hand.at(6.65, 5.5)); assert.equal(await now(), 'wrench,1,0', 'a tap on the handle swings it one hole on, as one on the tool does'); await hand.tap(...await hand.at(7.3, 5.5)); assert.equal(await now(), 'tape,1,0', 'the tape beside it');
+  // Let go where it can't hang, it says why, and so does a swing with nowhere to go.
+  await p.evaluate(() => hangTime.hang([{ k: 'saw', c: 5, row: 1, r: 0, f: 0 }])); await hand.tap(...await hand.at(8, 1.6)); assert.equal(await now(), 'saw,0'); await hand.drag(await hand.at(5.5 + 5.85, 1.5), await hand.at(9, -1)); assert.deepEqual([(await now()).split(',')[0], (await inFree(p)).words], ['saw', 'There’s no peg hole there for its second hook.']); await hand.tap(...await hand.at(1, 14)); assert.equal((await inFree(p)).words, '', 'until the next touch');
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 2, row: 7, r: 0, f: 0, s: 0 }, ...[3, 5, 9, 11].flatMap(row => [1, 3, 5, 7].map(c => ({ k: 'tape', c, row, r: 0, f: 0 })))])); await hand.tap(...await hand.at(4, 7.5)); await hand.tap(...await hand.at(4, 7.5)); assert.deepEqual([(await now()).slice(0, 8), (await inFree(p)).words], ['wrench,0', 'There’s no other way it can hang from there.']);
+  await hand.tap(...await hand.at(1, 1)); await hand.tap(...await hand.at(4, 7.5)); await p.focus('[data-do="on"]'); await p.keyboard.press('Enter'); assert.equal(await p.isVisible('#grip'), false); await p.waitForFunction(() => !document.getElementById('grip').hidden, null, { timeout: 6000 }); assert.equal(await p.evaluate(() => document.activeElement.dataset.do), 'on', 'the keys are where they were');
+  await p.context().close();
+}
+
+// A finger is as wide on a small wall as on a big one: 20 px off the yellow handle still takes it, and 30 px off, on bare
+// wall or on the red beside it, doesn't let go of the tool. What comes out of the drawer is held clear of the finger, and can
+// still be hung anywhere along the bottom.
+for (const [width, height] of [[375, 553], [320, 568], [844, 390], [740, 304]]) {
+  const p = await visit({ at: 'free', free: '3.5|6,16.2||||', met: { free: 1 } }, { viewport: { width, height } }), hand = await finger(p), now = () => p.evaluate(() => [hangTime.state.sel?.k ?? '', ...hangTime.state.up.map(t => [t.c, t.row, t.r].join('-'))].join()), size = `${width} by ${height}`;
+  const hang = async t => { await p.evaluate(t => hangTime.hang([t]), t); await hand.tap(...await hand.at(t.c + 0.5, t.row + 0.5)); assert.equal((await now()).split(',')[0], t.k); }, cell = await p.evaluate(() => hangTime.painter.cell);
+  const [dx, dy] = await hand.at(5.5 + 1.75, 7.5), around = r => [...Array(8).keys()].map(i => [dx + r * Math.cos(i * Math.PI / 4), dy + r * Math.sin(i * Math.PI / 4)]), tape = { k: 'tape', c: 5, row: 7, r: 0, f: 0 };
+  for (const [i, [x, y]] of around(20).entries()) if (i !== 4) { await hang(tape); await hand.drag([x, y], [x - 30, y + 60]); const [sel, t] = (await now()).split(','); assert.ok(sel === 'tape' && /^5-7-[1-9]/.test(t), `${size}, taken at ${Math.round(x - dx)}, ${Math.round(y - dy)}: ${sel} ${t}`); }
+  await hang(tape); for (const [x, y] of around(30)) if (x > dx - 8) { await hand.tap(x, y); assert.equal(await now(), 'tape,5-7-0', `${size}, missed at ${Math.round(x - dx)}, ${Math.round(y - dy)}`); }
+  await hand.tap(dx + 44, dy); assert.equal(await now(), ',5-7-0', 'further off');
+  const edge = { k: 'tape', c: 1, row: 7, r: 12, f: 0 }, wall = await p.locator('#wall').boundingBox(); await hang(edge); await hand.tap(wall.x - 16, (await hand.at(0, 7.5))[1]); assert.equal(await now(), 'tape,1-7-12', `${size}, on the red`);
+  // Towards the hook, as near as that is on the tool: it's dragged by that end.
+  const wrench = { k: 'wrench', c: 3, row: 7, r: 0, f: 0, s: 0 }; await hang(wrench); const [wx, wy] = await hand.at(3.5 + 3.7, 7.5); await hand.drag([wx - 20, wy], [wx - 20, wy + 90]); assert.match(await now(), /^wrench,3-(8|9|1\d)-0$/, `${size}, by its end`);
+  const up = Math.min(2.2, Math.max(1.5, 36 / cell)), tile = async k => { await p.evaluate(k => { hangTime.hang([]); document.querySelector(`#drawer [data-k="${k}"]`).scrollIntoView({ inline: 'center', block: 'center' }); }, k); await p.waitForTimeout(60); return hand.middle(`#drawer [data-k="${k}"]`); };
+  for (const c of [1, 2, 3, 9, 10]) { const from = await tile('tape'), over = width > height ? [from[0] - 60, from[1]] : [from[0], from[1] - 70], to = await hand.at(c + 0.5, 14.5 + up); await hand.send('touchStart', ...from); for (const [x, y] of [over, to, to]) { await hand.send('touchMove', x, y); await p.waitForTimeout(30); } await hand.send('touchEnd'); assert.match(await now(), new RegExp(`^tape,${c}-14-`), `${size}, along the bottom at ${c}`); }
   await p.context().close();
 }
 

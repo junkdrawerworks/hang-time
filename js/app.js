@@ -131,9 +131,13 @@ function layOut() {
 }
 // The same where the strip has buttons in it (Free hang, or a tool selected): the words take their place for as long as
 // they take to read, or until the next thing that's done.
-let telling = 0;
-function tell(text) { say(text); clearTimeout(telling); telling = setTimeout(hush, Math.max(2000, text.length * 55)); strip(); }
-function hush() { clearTimeout(telling); telling = 0; strip(); }
+let telling = 0, stood = null; // stood: the button the words took the place of, for somebody who's using the keys
+function tell(text) { const b = document.activeElement; if (!byMouse && $('strip').contains(b)) stood = b; say(text); clearTimeout(telling); telling = setTimeout(hush, Math.max(2000, text.length * 55)); strip(); }
+function hush() {
+  clearTimeout(telling); telling = 0; strip();
+  if (stood && document.activeElement === document.body && stood.offsetWidth) stood.focus({ preventScroll: true });
+  stood = null;
+}
 // Free hang starts with one button and what to do with it. The rest comes once something there has been touched.
 const newHere = () => mode === 'free' && !save.met.free && !save.free;
 function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1; keep(); strip(); } }
@@ -393,7 +397,7 @@ function swing(t, by) { // to the next angle that fits, that way round
     if (!fits(t)) break;
     if (i === 24 / step) t.r = was;
   }
-  if (t.r === was) { refuse(t); announce('There’s no other way it can hang from there.'); return; }
+  if (t.r === was) { refuse(t); tell('There’s no other way it can hang from there.'); return; }
   snd.thunk(); ring(t, 0.06); comeRound(t, RING[was]); moved(t);
 }
 function flip(t) {
@@ -483,6 +487,12 @@ function find(x, y, slack) {
   for (const t of [...up, ...board.fixed]) { const d = away(t, x, y); if (d < near) { near = d; best = t; } }
   return best;
 }
+// A finger is as wide on a small wall as on a big one, where a hole is half as far across again. So what it needs is never
+// less than so many pixels, whatever that comes to in holes: to take the handle, to take a tool, and to see what it's
+// holding, which is that much above it.
+const px = n => n / painter.cell, grasp = touch => touch ? Math.max(0.85, px(22)) : 0.5, slack = touch => touch ? Math.max(0.45, px(11)) : 0.2, lift = () => Math.min(2.2, Math.max(1.5, px(36)));
+const offHandle = (x, y) => { const h = sel && handleOf(sel); return h ? Math.hypot(h[0] - x, h[1] - y) : 99; };
+const missed = (e, x, y) => e.pointerType !== 'mouse' && offHandle(x, y) < px(34); // a finger that meant the handle: it doesn't let go of the tool
 // A new first finger, or the mouse again, with something still in the hand: the end of that drag never came.
 let byMouse = false;
 for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => snd.wake(), true); // browsers let some of these start the sound, and not the same ones
@@ -494,8 +504,8 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
   if (phase === 'won') { if (performance.now() - last.end < 350) return; again(); sayAgain(); } // that was meant for the ball, or a tool
   if (sel) {
-    const h = handleOf(sel), far = h ? Math.hypot(h[0] - x, h[1] - y) : 9, on = far > 0.45 && find(x, y, 0.01); // well off its middle, and on the tool beside it
-    if (far < (touch ? 0.85 : 0.5) && !(up.includes(on) && on !== sel)) {
+    const far = offHandle(x, y), on = far > 0.45 && find(x, y, 0.01); // well off its middle, and on the tool beside it, or on this one: a short tool can be dragged by that end too
+    if (far < grasp(touch) && !(up.includes(on) && (on !== sel || far > 0.85))) {
       // It turns as far as the finger goes round the hook, from wherever on the handle it was taken.
       const [ux, uy] = heading(sel), vx = x - sel.c - 0.5, vy = y - sel.row - 0.5, l = Math.hypot(vx, vy) || 1;
       drag = { swing: sel, from: sel.r, was: sel.r, cos: (vx * ux + vy * uy) / l, sin: (vx * uy - vy * ux) / l, sx: e.clientX, sy: e.clientY, id: e.pointerId };
@@ -507,12 +517,12 @@ cv.addEventListener('pointerdown', e => {
     const c = board.can;
     if (Math.abs(x - c.x) < CAN.half + 0.15 && y > c.y - CAN.h - 0.1) { drag = { can: x - c.x, from: c, id: e.pointerId }; hold(e); return; }
   }
-  const t = find(x, y, touch ? 0.45 : 0.2);
+  const t = find(x, y, slack(touch));
   if (t && board.fixed.includes(t)) {
     sel = null; dress(); say(t.k === 'shelf' ? 'The shelf stays where it is.' : `Leave ${THE[t.k]}. ${t.k === 'plate' ? 'It’s screwed on.' : 'It’s taped there.'}`); knock(t, 5); snd.nope();
     return;
   }
-  if (!t) { if (sel) { sel = null; dress(); } return; }
+  if (!t) { if (sel && !missed(e, x, y)) { sel = null; dress(); } return; }
   halt(); if (phase === 'won') return;
   drag = { t, had: sel === t, from: { c: t.c, row: t.row }, dx: x - t.c - 0.5, dy: y - t.row - 0.5, fx: t.c + 0.5, fy: t.row + 0.5, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false, touch, far: 0 };
   sel = t;
@@ -520,7 +530,7 @@ cv.addEventListener('pointerdown', e => {
 });
 // Bare wall lets go of a tool that's selected, and so does the red round the board.
 addEventListener('pointerdown', e => {
-  if (e.button || drag || (e.target !== $('stage') && e.target !== $('app'))) return;
+  if (e.button || drag || (e.target !== $('stage') && e.target !== $('app')) || missed(e, ...spot(e))) return;
   if (telling) hush();
   if (sel || slider) { sel = null; slider = ''; dress(); }
 });
@@ -549,7 +559,7 @@ addEventListener('pointermove', e => {
     if (mode !== 'free' && left(k) < 1) { drag = null; return; }
     halt(); if (phase === 'won') { drag = null; return; }
     const t = take(k, s), [mx, my] = middleOf(t);
-    drag = { t, fresh: true, dx: mx, dy: my + (drag.touch ? 1.5 : 0), id: drag.id, moved: true };
+    drag = { t, fresh: true, dx: mx, dy: my + (drag.touch ? lift() : 0), id: drag.id, moved: true };
     sel = null; justDragged = true; back = null;
     dress();
   }
@@ -560,9 +570,9 @@ addEventListener('pointermove', e => {
       drag.far = Math.max(drag.far, Math.min(1, far / 40));
     }
     if (!drag.moved) { drag.moved = true; if (falling()) refit(); }
-    // From the drawer a tool is held a hole and a half above the finger, to be seen. One that's up already rises to there
-    // as it's pulled away.
-    drag.fx = x - drag.dx; drag.fy = y - drag.dy - (drag.touch && !drag.fresh ? 1.5 * drag.far * drag.far * (3 - 2 * drag.far) : 0);
+    // From the drawer a tool is held a hole and a half above the finger, or more on a small wall, to be seen. One that's up
+    // already rises to there as it's pulled away.
+    drag.fx = x - drag.dx; drag.fy = y - drag.dy - (drag.touch && !drag.fresh ? lift() * drag.far * drag.far * (3 - 2 * drag.far) : 0);
     drag.out = e.clientY > $('chest').getBoundingClientRect().top + 30 && !wideLayout.matches || x < -1.4 || x > W + 1.4;
     drag.t.c = Math.min(COLS - 1, Math.max(0, Math.round(drag.fx - 0.5))); drag.t.row = Math.min(ROWS - 1, Math.max(0, Math.round(drag.fy - 0.5)));
     drag.no = fits(drag.t);
@@ -592,7 +602,13 @@ function letGo(e, cancelled) {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag; drag = null; cv.classList.remove('held');
   if (d.tray) return;
-  if (d.swing) { const bad = fits(d.swing); if (cancelled) d.swing.r = d.from; else if (bad) { const at = RING[d.swing.r]; d.swing.r = d.was; snd.nope(); comeRound(d.swing, at); } else if (d.swing.r !== d.from) ring(d.swing); moved(d.swing); return; }
+  if (d.swing) {
+    const t = d.swing, bad = !cancelled && fits(t);
+    if (!d.going && !cancelled) { swing(t, 1); return; } // a tap on the handle is one on the tool
+    if (cancelled) t.r = d.from; else if (bad) { const at = RING[t.r]; t.r = d.was; snd.nope(); comeRound(t, at); } else if (t.r !== d.from) ring(t);
+    moved(t); if (bad) tell(WONT[bad]);
+    return;
+  }
   if (d.t) {
     const t = d.t;
     if (!d.moved) { if (d.had && TOOLS[t.k].turn && !cancelled) swing(t, 1); else { if (!cancelled) ring(t); dress(); } return; } // tapped again: swing it one hole on
