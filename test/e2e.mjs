@@ -201,6 +201,7 @@ async function finger(p) { // a finger on that page: at() is a place on the wall
 const wallLink = code => '#w=' + encodeURIComponent(code);
 const follow = (p, hash) => p.evaluate(h => new Promise(done => { addEventListener('hashchange', () => done(), { once: true }); location.hash = h; }), hash); // tapped, with the game open
 const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !document.getElementById(id).hidden; return { id: s.id, up: s.up.map(t => t.k).join(), words: shows('say') ? document.getElementById('say').textContent : '', buttons: shows('loose') }; });
+const redrawn = p => p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); // to the size the screen is now
 const keptIn = p => p.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
 async function win(p, n) { // board n with its own answer, or whatever's open
   await p.evaluate(n => { if (n) hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); }, n);
@@ -562,6 +563,40 @@ await page.tap('#drip');
   await p.evaluate(() => { for (const k of ['saw', 'magnet', 'elbow', 'hammer']) hangTime.state.save.met[k] = 1; });
   assert.deepEqual([await open(8), await open(10), await open(12), await open(15), await open(5)], ['Two tools to hang. The plate stays put.', 'One tool to hang. The plates stay put.', 'One tool to hang. The taped ones stay put.', 'Two tools to hang.', 'Two tools to hang.']);
   await open(8); const [x, y] = await p.evaluate(() => { const t = hangTime.state.board.fixed[0]; return [t.c + 0.5, t.row + 0.5]; }), hand = await finger(p); await hand.tap(...await hand.at(x, y)); assert.equal(await say(), 'Leave the license plate. It’s screwed on.');
+  await p.context().close();
+}
+
+// At every size, upright and on its side: no button lies under something else, a finger gets about 44 px, and the card
+// holds what's in it and leaves the can in sight.
+{
+  const met = Object.fromEntries(['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer', 'free'].map(k => [k, 1])), p = await visit({ at: 9, got: { 1: 7 }, met });
+  const buttons = () => p.evaluate(() => { // what's wrong with them
+    const bad = [];
+    for (const b of document.querySelectorAll('#app button, #app input')) {
+      const r = b.getBoundingClientRect(), d = b.closest('#drawer')?.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (!r.width || getComputedStyle(b).visibility === 'hidden' || b.closest('[inert]') || (d && (x > d.right || y > d.bottom))) continue; // not there, or still to be scrolled to
+      const hits = (x, y) => b.contains(document.elementFromPoint(x, y)), name = b.id || b.dataset.do || b.dataset.k || b.textContent;
+      if (!hits(x, y)) bad.push(name + ' is covered'); else if (r.height < 60 && !(hits(x, y - 21) && hits(x, y + 21))) bad.push(name + ' is hard to hit');
+      if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(name + ' is off the screen');
+    }
+    const s = document.getElementById('strip'); if (s.scrollWidth > s.clientWidth) bad.push('the strip spills');
+    return bad;
+  });
+  const sizes = [[320, 568], [360, 640], [390, 664], [390, 844], [844, 390], [640, 300], [568, 320], [768, 1024], [1280, 800]];
+  for (const [width, height] of sizes) {
+    const size = `${width} by ${height}`; await p.setViewportSize({ width, height }); await redrawn(p);
+    await p.evaluate(() => { hangTime.openBoard(9); hangTime.hang([]); }); assert.deepEqual(await buttons(), [], size);
+    await p.evaluate(() => document.querySelector('#drawer button').click()); assert.equal(await p.isVisible('#grip'), true); assert.deepEqual(await buttons(), [], size + ', selected');
+    await p.evaluate(() => hangTime.openFree()); assert.deepEqual(await buttons(), [], size + ', Free hang');
+  }
+  await p.evaluate(() => { delete hangTime.state.save.got[1]; hangTime.openBoard(1); hangTime.state.board.washers.splice(0, 2, [11.5, 0.5], [11.5, 0.5]); }); await win(p); assert.equal(await p.locator('#tray').evaluate(e => e.inert), true);
+  for (const [head, words] of [['In the can.', 'First drop. Two washers still up there. They’re extras.'], ['In the can, washers and all.', 'First drop. And that’s every board.']]) for (const [width, height] of sizes) {
+    const size = `${width} by ${height}`; await p.setViewportSize({ width, height }); await redrawn(p);
+    if (words.includes('every')) await p.evaluate(([h, w]) => { document.querySelector('#result h2').textContent = h; document.querySelector('#result p').textContent = w; }, [head, words]); else assert.deepEqual([await p.locator('#result h2').textContent(), await p.locator('#result p').textContent()], [head, words]);
+    assert.deepEqual(await buttons(), [], size + ', the card');
+    const card = await p.evaluate(() => { const r = document.getElementById('result'), b = r.getBoundingClientRect(), w = document.getElementById('wall').getBoundingClientRect(); return { spills: r.scrollHeight - r.clientHeight, over: b.left < w.right ? (w.bottom - b.top) / (w.width / 12.84) : 0 }; });
+    assert.ok(card.spills <= 0 && card.over < 0.7, `the card at ${size}: ${JSON.stringify(card)}`); // the bench is 0.62 of a hole
+  }
   await p.context().close();
 }
 

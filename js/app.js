@@ -10,7 +10,7 @@ import * as snd from './sound.js';
 const $ = id => document.getElementById(id);
 const SITE = 'https://hang-time.junkdrawer.works/';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const wideLayout = matchMedia('(min-width: 620px) and (min-aspect-ratio: 11/10)');
+const wideLayout = matchMedia('(min-width: 620px) and (min-aspect-ratio: 11/10), (min-width: 540px) and (max-height: 400px)'); // the chest beside the board: css/app.css asks the same
 
 const NAME = { wrench: 'Wrench', saw: 'Handsaw', funnel: 'Funnel', elbow: 'Elbow', tape: 'Tape', magnet: 'Magnet', gun: 'Heat gun', hammer: 'Hammer' };
 const THE = { wrench: 'the wrench', saw: 'the handsaw', funnel: 'the funnel', elbow: 'the pipe elbow', tape: 'the tape measure', magnet: 'the magnet', gun: 'the heat gun', hammer: 'the hammer', plate: 'the license plate', shelf: 'the shelf' };
@@ -257,6 +257,8 @@ function dress() { // everything outside the canvas
   const running = phase === 'run' && mode !== 'free';
   $('drop').textContent = running ? 'Stop' : 'Drop';
   $('drop').classList.toggle('stop', running);
+  $('chest').classList.toggle('won', phase === 'won'); // the card lies over these
+  $('strip').inert = $('tray').inert = phase === 'won';
   strip();
   if (sel) {
     const spec = TOOLS[sel.k];
@@ -786,7 +788,8 @@ $('menu').addEventListener('click', open);
 
 function fit() {
   const s = $('stage'), cs = getComputedStyle(s), px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  painter.resize(wideLayout.matches ? innerWidth - $('chest').offsetWidth - 26 * 4 : s.clientWidth - px, s.clientHeight - py);
+  const app = getComputedStyle($('app')), room = $('app').clientWidth - parseFloat(app.paddingLeft) - parseFloat(app.paddingRight) - $('chest').offsetWidth - 3 * parseFloat(app.columnGap);
+  painter.resize(wideLayout.matches ? room : s.clientWidth - px, s.clientHeight - py);
   if (board) paint(performance.now() / 1000);
 }
 new ResizeObserver(fit).observe($('stage'));
