@@ -81,6 +81,7 @@ const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const today = () => keyOf(new Date());
 const dayNo = key => Math.round((Date.parse(key + 'T00:00Z') - Date.parse(DAY_ONE + 'T00:00Z')) / 864e5);
 const dayName = (key, long) => new Date(key + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
+const isDay = key => /^\d{4}-\d\d-\d\d$/.test(key) && key >= DAY_ONE && new Date(key + 'T00:00Z').toJSON()?.slice(0, 10) === key; // no 31st of February
 const chapterOf = n => CHAPTERS.find(c => n >= c.from && n <= c.to);
 const theChapter = c => 'the ' + c.name.toLowerCase().replace(/^the /, ''); // as it goes in a sentence
 const isDone = n => save.got[n] !== undefined;
@@ -131,6 +132,10 @@ function strip() {
   // A board that's done has a way on from it, whenever nothing else is happening there.
   $('onward').hidden = mode !== 'board' || !(isDone(id) || (misses >= 12 && nextOpen() && !learning())) || !!sel || phase !== 'hang';
   $('onward').textContent = +id === BOARDS.length ? 'All boards' : 'Next board';
+  // The day's has Share, or for a while a box to copy from in its place, so it's the thing round it that comes and goes.
+  const shares = mode === 'day' && !!save.day[id]?.done && !sel && phase === 'hang';
+  $('tellday').hidden = !shares;
+  for (const box of $('strip').querySelectorAll('[hidden] .copy')) box.dispatchEvent(new Event('blur')); // put away with its box still up: the button is back for the next time
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -140,11 +145,11 @@ function openBoard(n) {
   $('where').textContent = `Board ${id}`;
   greet();
 }
-function openDay() {
+function openDay(sent) { // sent: the day it was that a link was for
   mode = 'day'; id = today(); save.at = 'day'; save.day[id] ??= {};
   start(unpack(DAILY[Math.max(0, dayNo(id)) % DAILY.length]));
   $('where').textContent = dayName(id);
-  greet();
+  greet(sent !== id && sent);
 }
 function openFree(whose = 'free', sent = '') { // their own wall, or the one that came by link: `sent` when it has just come
   mode = 'free'; id = save.at = whose;
@@ -159,17 +164,18 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
   if (whose === 'guest') tell('Somebody sent you this wall.' + (save.free ? ' Yours is still in Free hang.' : ''));
   layOut();
 }
-// What an address can ask for. #day is today's board, from the text Share makes after it. #w=… is a wall, and it never touches
-// their own: it has a place of its own in the save, and stays there until the next one.
+// What an address can ask for. #day=2026-12-24 comes after the text Share makes, and is always today's board. Messages are
+// read the next day, or in another time zone, so it says so when the text was about another one. #w=… is a wall, and it never
+// touches their own: it has a place of its own in the save, and stays there until the next one.
 function fromLink() {
-  const day = location.hash === '#day', link = /^#w=(.*)/.exec(location.hash);
+  const day = /^#day(?:=(.*))?$/.exec(location.hash), link = /^#w=(.*)/.exec(location.hash);
   if (!day && !link) return false;
   halt(); // before anything else changes: the ball may be in the can
   let code = '';
   if (link) try { code = decodeURIComponent(link[1].replace(/%.?$/, '')); } catch { /* not one of ours */ }
   if (!$('sheet').hidden) hide();
   const b = unpack(code);
-  if (day) openDay();
+  if (day) openDay(isDay(day[1]) && day[1]);
   else if (b && fitting(b.sol, { ...b, fixed: [] }, true).length) {
     openFree('guest', code);
     if (code.split('|').length < 6) tell('That link was cut short, so some of this wall may be missing.');
@@ -252,16 +258,18 @@ const FOLLOW = 'Drag the wrench up onto its outline, then tap Drop.';
 // A kind of tool is described once, by name, the first time it turns up; two new ones on a board take turns.
 const unmet = () => board.bag.find(k => !save.met[k]);
 function introduce(k) { say(`${NAME[k]}. ${DOES[k]}`); save.met[k] = 1; }
-function greet() {
+function greet(sent) {
   // A chapter's first board is there to show its tool, so it says what that does until it's done.
   const fresh = (mode === 'board' && CHAPTERS.find(c => c.from === +id)?.kinds[0]) || unmet();
-  const got = mode === 'board' ? save.got[id] : undefined, missing = 3 - bits(got ?? 0);
-  if (got !== undefined) say(missing ? `You’ve done this one. ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : 'You’ve done this one, washers and all.');
+  const day = mode === 'day' ? save.day[id] : null, got = mode === 'board' ? save.got[id] : undefined, missing = 3 - bits((day ? day.got : got) ?? 0), still = `${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.`;
+  if (got !== undefined) say(missing ? `You’ve done this one. ${still}` : 'You’ve done this one, washers and all.');
+  else if (sent) say(`That link was for ${dayName(sent)}’s board. This is today’s.`);
   else if (learning()) { say(FOLLOW); save.met.wrench = 1; }
   else if (id === '2') say('Pull the yellow handle, or tap the tool again, to swing it.');
+  else if (day?.done) say(missing ? `You’ve had this one. ${still}` : 'You’ve had this one, washers and all.');
   else if (fresh) introduce(fresh);
   else if (id === '3') say('Stuck? The dashed button up top paints an outline where a tool goes.');
-  else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
+  else if (day) say('Everyone gets this board today.');
   else {
     const plates = board.fixed.filter(t => t.k === 'plate').length, taped = board.fixed.filter(t => t.k !== 'plate' && t.k !== 'shelf').length;
     say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang.${taped ? ` The taped one${taped > 1 ? 's stay' : ' stays'} put.` : plates ? ` The plate${plates > 1 ? 's stay' : ' stays'} put.` : ''}`);
@@ -772,7 +780,7 @@ function won(b) {
   show(() => popIn(box.querySelectorAll('.has')));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); if (!e.detail && phase === 'hang' && $('sheet').hidden) toWall(); }); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
-  if (late && !missing) btn('Today’s board', 'plain', openDay);
+  if (late && !missing) btn('Today’s board', 'plain', () => openDay());
   else if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
   else btn(missing && !ending ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
   box.hidden = false;
@@ -804,8 +812,9 @@ async function send(text, url, button) {
 function shareDay(e) {
   const d = save.day[id], got = bits(d.got), row = '🟡'.repeat(got) + '⚪'.repeat(3 - got), lines = d.lines ?? save.lines[id] ?? 0;
   const how = d.best === d.drops ? `${row} in ${plural(d.drops, 'drop')}` : `in the can on drop ${d.drops}, ${row}${d.best ? ` on drop ${d.best}` : ''}`; // a day done before best was kept hasn't got one
-  send(`Hang Time, ${dayName(id)}: ${how}${lines ? `, with ${plural(lines, 'outline')}` : ''}`, SITE + '#day', e.currentTarget);
+  send(`Hang Time, ${dayName(id, true).split(',')[0]} ${dayName(id)}: ${how}${lines ? `, with ${plural(lines, 'outline')}` : ''}`, `${SITE}#day=${id}`, e.currentTarget);
 }
+$('tellday').firstElementChild.addEventListener('click', shareDay);
 
 $('undo').addEventListener('click', () => { undo(); });
 // Whether a tool like this one already hangs just there. An elbow turned a quarter and flipped is the same shape, so it's

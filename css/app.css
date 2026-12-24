@@ -39,7 +39,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .round { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; background: rgba(0, 0, 0, .2); display: grid; place-items: center; box-shadow: var(--ring), inset 0 1px 2px rgba(0, 0, 0, .35), 0 1px 0 rgba(255, 255, 255, .15); }
 .round:hover { background: rgba(0, 0, 0, .32); }
 /* A finger gets 44 px or so, whatever the button looks like: up to half the gap to the next one. */
-.round::after, .big::after, .plain::after, #grip button::after, #loose button::after, #onward::after { content: ''; position: absolute; inset: -2px; }
+.round::after, .big::after, .plain::after, #grip button::after, #loose button::after, #onward::after, #tellday button::after { content: ''; position: absolute; inset: -2px; }
 .round svg { width: 23px; height: 23px; }
 .round .mute { display: none; }
 .round[aria-pressed="false"] .waves { display: none; }
@@ -60,10 +60,11 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #say, #grip, #loose { flex: 1; min-width: 0; }
 #say { margin: 0; text-align: center; font-size: 15px; text-wrap: balance; }
 #grip, #loose { display: flex; gap: 7px; justify-content: center; align-items: center; }
-#grip button, #loose button, #onward { position: relative; height: 38px; min-width: 44px; padding: 0 13px; border-radius: 8px; background: var(--red-deep); box-shadow: var(--ring), inset 0 1px 0 rgba(255, 255, 255, .18), 0 2px 0 rgba(50, 4, 0, .5); display: grid; place-items: center; font-weight: 700; font-size: 15px; white-space: nowrap; flex: none; }
-#grip button:hover, #loose button:hover, #onward:hover { background: #95261c; }
-#grip button:active, #loose button:active, #onward:active { transform: translateY(2px); box-shadow: var(--ring), inset 0 1px 0 rgba(255, 255, 255, .18); }
-#grip button::after, #loose button::after, #onward::after { inset: -3px; }
+#grip button, #loose button, #onward, #tellday button { position: relative; height: 38px; min-width: 44px; padding: 0 13px; border-radius: 8px; background: var(--red-deep); box-shadow: var(--ring), inset 0 1px 0 rgba(255, 255, 255, .18), 0 2px 0 rgba(50, 4, 0, .5); display: grid; place-items: center; font-weight: 700; font-size: 15px; white-space: nowrap; flex: none; }
+#grip button:hover, #loose button:hover, #onward:hover, #tellday button:hover { background: #95261c; }
+#grip button:active, #loose button:active, #onward:active, #tellday button:active { transform: translateY(2px); box-shadow: var(--ring), inset 0 1px 0 rgba(255, 255, 255, .18); }
+#grip button::after, #loose button::after, #onward::after, #tellday button::after { inset: -3px; }
+#tellday:has(.copy), #tellday .copy { flex: 1; width: 100%; } #strip:has(#tellday .copy) #say { display: none; } /* what has to be copied by hand takes the words' place */
 #grip svg { width: 22px; height: 22px; }
 #grip button:disabled { opacity: .4; }
 #loose button { padding: 0 10px; }
