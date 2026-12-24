@@ -744,13 +744,15 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 // does nothing. Keys aren't held up.
 {
   const p = await visit(), hand = await finger(p), now = () => p.evaluate(() => [hangTime.state.id, hangTime.state.phase, hangTime.state.up.length, hangTime.state.save.drops[hangTime.state.id] ?? 0].join());
-  const twice = async (x, y) => { for (let i = 0; i < 2; i++) { await hand.send('touchStart', x, y); await hand.send('touchEnd'); await p.waitForTimeout(100); } };
-  const ends = () => p.evaluate(() => new Promise(done => (function look() { if (hangTime.state.phase !== 'run') done(hangTime.state.phase); else setTimeout(look, 4); })()));
+  // The page's clock is held between two taps, or a busy machine could take longer over the second than a breath.
+  const hold = yes => p.evaluate(yes => { const t = performance.now(); if (yes) performance.now = () => t; else delete performance.now; }, yes);
+  const twice = async (x, y) => { await hold(true); for (let i = 0; i < 2; i++) { await hand.send('touchStart', x, y); await hand.send('touchEnd'); await p.waitForTimeout(100); } await hold(false); };
+  const ends = () => p.evaluate(() => new Promise(done => (function look() { if (hangTime.state.phase !== 'run') { const t = performance.now(); performance.now = () => t; done(hangTime.state.phase); } else setTimeout(look, 4); })()));
   await p.evaluate(() => hangTime.hang(hangTime.state.board.sol)); await twice(...await hand.middle('#drop')); assert.equal(await now(), '1,run,1,1', 'two taps on Drop');
   const stop = await hand.middle('#drop'); assert.equal(await ends(), 'won'); await hand.tap(...stop); await hand.tap(...await hand.middle('#result .big')); await hand.tap(...await hand.at(6, 12)); assert.equal(await now(), '1,won,1,1', 'the card stays to be read');
-  await breath(p); await twice(...await hand.middle('#result .big')); await p.waitForTimeout(100); assert.equal(await now(), '2,hang,0,0', 'two taps on Next board');
+  await hold(false); await breath(p); await twice(...await hand.middle('#result .big')); await p.waitForTimeout(100); assert.equal(await now(), '2,hang,0,0', 'two taps on Next board');
   await breath(p); await p.tap('#drop'); await ends(); await hand.tap(...stop); assert.equal(await now(), '2,hang,0,1', 'Stop, just as it lands');
-  await breath(p); await p.tap('#drop'); assert.equal(await now(), '2,run,0,2'); await p.evaluate(() => hangTime.press());
+  await hold(false); await breath(p); await p.tap('#drop'); assert.equal(await now(), '2,run,0,2'); await p.evaluate(() => hangTime.press());
   await win(p); await p.keyboard.press('Enter'); await p.waitForTimeout(50); await p.keyboard.press('Space'); assert.equal(await now(), '3,run,0,1', 'and keys count straight away');
   await p.context().close();
 }
