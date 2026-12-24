@@ -257,12 +257,14 @@ const learning = () => mode === 'board' && id === '1' && save.got[1] === undefin
 const FOLLOW = 'Drag the wrench up onto its outline, then tap Drop.';
 // A kind of tool is described once, by name, the first time it turns up; two new ones on a board take turns.
 const unmet = () => board.bag.find(k => !save.met[k]);
+const unstarted = () => !Object.keys(save.got).length && !Object.values(save.day).some(d => d.done); // nothing has gone in yet, anywhere
 function introduce(k) { say(`${NAME[k]}. ${DOES[k]}`); save.met[k] = 1; }
 function greet(sent) {
   // A chapter's first board is there to show its tool, so it says what that does until it's done.
   const fresh = (mode === 'board' && CHAPTERS.find(c => c.from === +id)?.kinds[0]) || unmet();
   const day = mode === 'day' ? save.day[id] : null, got = mode === 'board' ? save.got[id] : undefined, missing = 3 - bits((day ? day.got : got) ?? 0), still = `${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.`;
   if (got !== undefined) say(missing ? `You’ve done this one. ${still}` : 'You’ve done this one, washers and all.');
+  else if (day && unstarted()) say(`Drag the tool${board.bag.length > 1 ? 's' : ''} up onto the wall, then tap Drop. The ball goes in the can.`); // a day's link is how some people find the game
   else if (sent) say(`That link was for ${dayName(sent)}’s board. This is today’s.`);
   else if (learning()) { say(FOLLOW); save.met.wrench = 1; }
   else if (id === '2') say('Pull the yellow handle, or tap the tool again, to swing it.');
@@ -778,10 +780,12 @@ function won(b) {
   box.querySelector('p').textContent = ending ? [ending[2] ? '' : bitsOf, ...ending.slice(1)].join(' ').trim() : bitsOf + next; // there isn't room for all three
   box.querySelector('.row').append(...washersRow(got));
   show(() => popIn(box.querySelectorAll('.has')));
+  const newcomer = mode === 'day' && !Object.keys(save.got).length; // the boards that show how it all works are still to come
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); if (!e.detail && phase === 'hang' && $('sheet').hidden) toWall(); }); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
-  if (late && !missing) btn('Today’s board', 'plain', () => openDay());
-  else if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
+  if (newcomer) btn('Board 1', 'plain', () => openBoard(1));
+  else if (late && !missing) btn('Today’s board', 'plain', () => openDay());
+  else if (mode === 'day' && !missing) btn(`Back to board ${lastBoard()}`, 'plain', () => openBoard(lastBoard()));
   else btn(missing && !ending ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
   box.hidden = false;
   announce(`${box.querySelector('h2').textContent} ${box.querySelector('p').textContent}`);

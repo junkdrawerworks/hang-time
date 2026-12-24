@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { SET } from '../js/boards.js';
+import { DAILY, DAY_ONE } from '../js/daily.js';
+import { unpack } from '../js/code.js';
 import { RING } from '../js/sim.js';
 
 const require = createRequire(import.meta.url);
@@ -555,6 +557,22 @@ await page.tap('#drip');
   await q.context().close();
 }
 
+// Somebody who comes by a day's link and has never seen the game is told what to do, whichever day it was for. The day's tools
+// are introduced after that, and the card leads to board 1, with a washer missing too, for as long as no board is done.
+{
+  const on = day => `{ const D = Date, t = new D('${day}T10:00').getTime(); window.Date = class extends D { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }; }`, how = 'Drag the tools up onto the wall, then tap Drop. The ball goes in the can.';
+  const days = n => DAILY.findIndex((c, i) => i > 8 && unpack(c).bag.length === n), dated = i => new Date(Date.parse(DAY_ONE + 'T00:00Z') + i * 864e5).toJSON().slice(0, 10), say = p => p.locator('#say').innerText();
+  for (const [hash, day] of [['#day', dated(days(3))], ['#day=2026-12-25', dated(days(2))]]) {
+    const p = await visit(null, { url: base + hash, before: on(day) }); assert.equal(await p.evaluate(() => hangTime.state.id), day); assert.equal(await say(p), how); assert.deepEqual(await p.evaluate(() => hangTime.state.save.met), {});
+    await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await say(p), how, 'and again, until something has gone in');
+    await p.evaluate(() => { hangTime.state.board.can = { x: hangTime.state.board.drop > 6 ? 1 : 11, y: 16.2 }; hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); assert.match(await say(p), /^(Wrench|Handsaw|Funnel|Elbow|Tape|Magnet|Heat gun|Hammer)\. /);
+    await p.evaluate(() => { hangTime.openDay(); hangTime.state.board.washers.splice(0, 1, [11.5, 0.5]); }); await win(p); assert.deepEqual(await p.locator('#result .go button').allInnerTexts(), ['Share', 'Board 1']);
+    await p.tap('#result .plain'); assert.equal(await p.evaluate(() => hangTime.state.id), '1'); await p.evaluate(() => hangTime.openDay()); assert.match(await say(p), /^You’ve had this one\./, 'told once');
+    await win(p); assert.equal(await p.locator('#result .plain').innerText(), 'Board 1'); await win(p, 1); await p.evaluate(() => hangTime.openDay()); await win(p); assert.notEqual(await p.locator('#result .plain').innerText(), 'Board 1');
+    await p.context().close();
+  }
+}
+
 // The time between balls goes with a wall: kept, undone, and sent in a link, with the seconds beside the slider.
 {
   const p = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00,w65404|' }), beat = () => p.evaluate(() => [document.getElementById('beat').value, document.getElementById('secs').textContent, hangTime.state.save[hangTime.state.id].split('|')[6]].join());
@@ -879,7 +897,7 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 
 // Every kind of tool is introduced by name, one at a time, and a chapter's first board always shows off its own.
 {
-  const p = await visit(), say = () => p.locator('#say').innerText(), met = () => p.evaluate(() => Object.keys(hangTime.state.save.met).sort().join());
+  const p = await visit({ at: 1, got: { 2: 7 } }), say = () => p.locator('#say').innerText(), met = () => p.evaluate(() => Object.keys(hangTime.state.save.met).sort().join());
   const miss = async () => { await p.evaluate(() => { hangTime.hang([]); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); return say(); };
   await p.clock.setFixedTime(new Date('2026-12-28T10:00:00')); await p.evaluate(() => hangTime.openDay()); assert.deepEqual(await p.evaluate(() => [...hangTime.state.board.bag]), ['gun', 'funnel', 'tape']);
   assert.equal(await say(), 'Heat gun. Blows the ball the way it’s pointing.'); assert.equal(await met(), 'gun,wrench', 'the wrench by board 1');
