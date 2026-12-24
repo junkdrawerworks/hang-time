@@ -65,6 +65,7 @@ let jig = new Map(), canJig = 0, canV = 0, hop = 0, flying = [], rolled = 0, rol
 let dripping = false, nextDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
 let was = '';             // the wall as it was last kept, packed
+let misses = 0;           // on this board since it was opened, or last done
 let past = [], ahead = []; // the ones before it on this board, and the ones that have been undone
 let older = null;         // the chalk line of the run before the last one
 
@@ -101,7 +102,7 @@ function strip() {
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
   // A board that's done has a way on from it, whenever nothing else is happening there.
-  $('onward').hidden = mode !== 'board' || save.got[id] === undefined || !!sel || phase !== 'hang';
+  $('onward').hidden = mode !== 'board' || !(isDone(id) || (misses >= 12 && nextOpen() && !learning())) || !!sel || phase !== 'hang';
   $('onward').textContent = +id === BOARDS.length ? 'All boards' : 'Next board';
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -169,7 +170,7 @@ function fitting(list, b, any) { // the ones that are in the drawer (any number 
   return on;
 }
 function reset() {
-  hush(); past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; loose = back = null; jig.clear(); flying = []; canJig = canV = hop = 0; clearTimeout(popping);
+  hush(); misses = 0; past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; loose = back = null; jig.clear(); flying = []; canJig = canV = hop = 0; clearTimeout(popping);
   dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   $('result').hidden = true;
   snd.quiet();
@@ -634,7 +635,19 @@ function done() { // the ball has stopped being interesting
   else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
   else if (unmet()) { introduce(unmet()); keep(); }
   else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${x < board.can.x ? 'left' : 'right'} of the can.`);
+  const more = nudge(++misses); if (more) say($('say').textContent + ' ' + more);
   dress();
+}
+// After a few misses in a row, a second sentence, once each. Never the answer: a way to look at the board, the outlines, or
+// leaving it for now.
+const nextOpen = () => +id < BOARDS.length && isOpen(+id + 1);
+function nudge(n) {
+  const lines = save.lines[id] ?? 0;
+  if (learning()) return '';
+  if (n === 5 && up.length === board.bag.length && lines < board.sol.length && board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf')) return 'Try a drop with nothing hung, to see what’s already there.';
+  if (n === 8 && !lines) { show(() => { $('hint').classList.remove('look'); $('hint').offsetWidth; $('hint').classList.add('look'); }); return 'The dashed button paints an outline where a tool goes.'; }
+  if (n === 12 && mode === 'board' && nextOpen()) return `Or leave it for now. The next ${isOpen(+id + 2) && +id + 2 <= BOARDS.length ? 'boards are' : 'board is'} open.`;
+  return '';
 }
 function under(b) { // what it's sitting on: of the tools it's touching, the one that has it from lowest down
   const near = [];
@@ -649,7 +662,7 @@ function under(b) { // what it's sitting on: of the tools it's touching, the one
 }
 
 function won(b) {
-  phase = 'won'; older = null;
+  phase = 'won'; older = null; misses = 0;
   lastGot = b.got;
   const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
   const best = mode === 'board' ? save.got[id] : save.day[id]?.got, more = best !== undefined && bits(got) > bits(best) ? ` ${NUMBER[bits(got)]} washer${bits(got) > 1 ? 's' : ''}, up from ${NUMBER[bits(best)].toLowerCase().replace('no', 'none')}.` : '';

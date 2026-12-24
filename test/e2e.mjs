@@ -209,7 +209,7 @@ const byHand = () => {
   let queue = [], now = 0;
   window.requestAnimationFrame = f => queue.push(f);
   window.step = (n = 1, ms = 1000 / 60) => { while (n-- > 0) { now += ms; for (const f of queue.splice(0)) f(now); } return queue.length; };
-  window.run = () => { let n = 0; for (; hangTime.state.phase === 'run' && n < 2000; n++) window.step(); return n; };
+  window.run = ms => { let n = 0; for (; hangTime.state.phase === 'run' && n < 2000; n++) window.step(1, ms); return n; };
 };
 async function win(p, n) { // board n with its own answer, or whatever's open
   await p.evaluate(n => { if (n) hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); }, n);
@@ -647,6 +647,24 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   // The list counts them.
   const list = async got => { await p.evaluate(g => { hangTime.state.save.got = g; hangTime.openBoard(1); }, got); await p.tap('#menu'); const t = await p.locator('.tally, .wall h2:has(small)').allInnerTexts(); await p.tap('.close'); return t.map(x => x.replace(/\s+/g, ' ')); };
   assert.deepEqual(await list(upTo(8, { 3: 1, 9: 0 })), ['9 of 80 boards, 22 washers', 'Wrenches 8 of 8, 22 washers', 'Handsaw 1 of 8, 0 washers']); assert.deepEqual(await list({}), [], 'nothing to count yet');
+  await p.context().close();
+}
+
+// After five, eight and twelve misses in a row on a board there's a second sentence, once each: look at it empty, the
+// outlines, or leave it. Opening it again, or doing it, starts the count again.
+{
+  const all = ['wrench', 'saw', 'tape', 'magnet', 'gun', 'funnel', 'elbow', 'hammer'], p = await visit({ at: 18, got: { 1: 7, 15: 7, 17: 7 }, met: Object.fromEntries(all.map(k => [k, 1])) }, { before: byHand, deviceScaleFactor: 1 });
+  const wide = () => p.evaluate(() => { const b = hangTime.state.board; b.can = { x: b.can.x > 6 ? 2 : 10, y: 16.2 }; hangTime.hang(b.sol); }), miss = () => p.evaluate(() => { hangTime.press(); run(50); return document.getElementById('say').textContent + (document.getElementById('onward').hidden ? '' : ' [on]'); });
+  const said = async n => { const all = []; for (let i = 1; i <= n; i++) { const s = await miss(), more = s.replace(/^(On the bench, \d+ holes? \w+ of the can|(On the bench|Just wide)\. The chalk line is where it went|Off the can\. So close)\. ?/, ''); if (more) all.push(`${i}: ${more}`); } return all; };
+  const [five, eight, twelve] = ['5: Try a drop with nothing hung, to see what’s already there.', '8: The dashed button paints an outline where a tool goes.', '12: Or leave it for now. The next boards are open. [on]'];
+  await wide(); assert.deepEqual(await said(14), [five, eight, twelve, '13: [on]', '14: [on]']); assert.equal(await p.locator('#hint.look').count(), 1);
+  await p.tap('#onward'); assert.equal(await p.evaluate(() => hangTime.state.id), '19'); await p.evaluate(() => hangTime.openBoard(18)); assert.equal(await p.isVisible('#onward'), false);
+  await p.tap('#hint'); await wide(); assert.deepEqual(await said(9), [], 'the outline is up'); await p.evaluate(() => { hangTime.openBoard(18); delete hangTime.state.save.lines[18]; }); await p.evaluate(() => hangTime.hang([])); assert.deepEqual(await said(8), [eight], 'nothing was hung');
+  // What's open from here: one more board, none at all, or the last one.
+  const last = async (n, got) => { await p.evaluate(([n, got]) => { hangTime.state.save.got = got; hangTime.openBoard(n); }, [n, got]); await wide(); return (await said(12)).filter(x => x.startsWith('12')); };
+  assert.deepEqual(await last(22, { 21: 7 }), [twelve]); assert.deepEqual(await last(23, { 21: 7 }), ['12: Or leave it for now. The next board is open. [on]']); assert.deepEqual(await last(24, { 21: 7 }), []); assert.deepEqual(await last(80, { 79: 7 }), []);
+  // Board 1 has instructions of its own.
+  await p.evaluate(() => { hangTime.state.save.got = {}; hangTime.openBoard(1); }); for (let i = 0; i < 12; i++) assert.equal(await miss(), 'Drag the wrench up onto its outline, then tap Drop.');
   await p.context().close();
 }
 

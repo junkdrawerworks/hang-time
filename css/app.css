@@ -43,6 +43,9 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .round[aria-pressed="false"] { opacity: .75; }
 .round:disabled { opacity: .35; cursor: default; }
 
+#hint.look { animation: look 1.6s ease-in-out .3s; }
+@keyframes look { 40%, 60% { background: var(--yellow); color: var(--ink); transform: scale(1.14); } }
+
 #stage { display: grid; place-items: center; min-height: 0; padding: 0 var(--side); overflow: hidden; }
 #wall { display: block; touch-action: none; border-radius: 6px; box-shadow: 0 6px 18px rgba(40, 4, 0, .45); cursor: default; }
 #wall.over { cursor: grab; } #wall.held { cursor: grabbing; }
