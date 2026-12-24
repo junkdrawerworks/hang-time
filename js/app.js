@@ -394,7 +394,7 @@ cv.addEventListener('pointerdown', e => {
   snd.wake();
   if (telling) hush();
   const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
-  if (phase === 'won') { again(); sayAgain(); }
+  if (phase === 'won') { if (performance.now() - last.end < 350) return; again(); sayAgain(); } // that was meant for the ball, or a tool
   if (sel) {
     const h = handleOf(sel), far = h ? Math.hypot(h[0] - x, h[1] - y) : 9, on = far > 0.45 && find(x, y, 0.01); // well off its middle, and on the tool beside it
     if (far < (touch ? 0.85 : 0.5) && !(up.includes(on) && on !== sel)) {
@@ -523,14 +523,13 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
   const onButton = e.target.closest?.('button, input:not(#beat), a'); // Space means nothing to a slider
-  const k = e.key.toLowerCase();
-  if (drag) { e.preventDefault(); if (k === 'escape') callOff(); return; }
+  const k = e.key.toLowerCase(), go = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+  if (drag) { if (k === 'escape') callOff(); if (k.length === 1 || go) e.preventDefault(); return; }
   if (k === ' ' && !onButton) { e.preventDefault(); if (e.repeat && mode !== 'free') return; snd.wake(); press(); return; }
   if (k === 'h') return $('hint').click();
   if (k === 'm') return $('sound').click();
   if (k === 'escape') { if (sel) { sel = null; dress(); } else halt(); return; }
   if (!sel) return;
-  const go = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
   if (go && !e.target.closest?.('input')) {
     e.preventDefault(); halt();
     const n = { ...sel };
@@ -804,7 +803,7 @@ function fill() {
       const b = el('button'), got = save.got[n]; b.type = 'button'; b.append(String(n));
       const dots = el('em'); for (let i = 0; i < 3; i++) dots.append(el('i', got !== undefined && i < bits(got) ? 'has' : '')); b.append(dots);
       b.classList.toggle('done', got !== undefined); b.classList.toggle('here', here === n); if (here === n) b.setAttribute('aria-current', 'true');
-      if (!isOpen(n)) b.setAttribute('aria-disabled', 'true');
+      if (!isOpen(n)) { b.setAttribute('aria-disabled', 'true'); b.tabIndex = -1; } // a tap says why; Tab goes past
       b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers${save.won[n] ? `, first time on drop ${save.won[n]}` : ''}` : isOpen(n) ? '' : ', not open yet'}`);
       b.addEventListener('click', isOpen(n) ? go(() => openBoard(n)) : () => tell(n));
       g.append(b);
