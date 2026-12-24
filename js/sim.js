@@ -14,7 +14,7 @@ export const DT = 1 / 240;
 export const START_Y = -0.35;             // where the ball leaves the tin
 export const CAN = { half: 0.78, h: 1.5 };
 export const WASHER = 0.42;               // how far a washer reaches, on top of the ball
-const MAX_T = 20;                         // seconds before a run is called off
+const MAX_T = 12;                         // seconds before a run is called off, unless a World is told otherwise
 
 // A tool that swings hangs on one hook and rests on a second, three-ish holes away. These are the 24 places that
 // second hook can go, so they're also the only angles there are.
@@ -201,14 +201,15 @@ export function misfit(t, others, can) {
 // ---- The run ---------------------------------------------------------------------------------------------------
 
 // tools: what's on the board. can: { x, y } (middle of its base). washers: [[x, y], …].
-// onHit(kind, index, surface, speed, ball) is called for every knock worth hearing.
+// onHit(kind, index, surface, speed, ball) is called for every knock worth hearing. maxT: how long a ball may take.
 export class World {
-  constructor({ tools = [], can = null, washers = [], onHit = null }) {
+  constructor({ tools = [], can = null, washers = [], onHit = null, maxT = MAX_T }) {
     this.t = 0;
     this.tools = tools;
     this.can = can;
     this.washers = washers;
     this.onHit = onHit;
+    this.maxT = maxT;
     this.balls = [];
     this.magnets = [];
     this.guns = [];
@@ -259,7 +260,8 @@ export class World {
   move(b) {
     let ax = 0, ay = G;
     b.near = -1;
-    for (let i = 0; i < this.magnets.length; i++) {
+    // Once it's in the can it stays there, however near a magnet hangs.
+    if (b.state !== 'can') for (let i = 0; i < this.magnets.length; i++) {
       const m = this.magnets[i], dx = m.x - b.x, dy = m.y - b.y, d = Math.sqrt(dx * dx + dy * dy);
       if (d < MAGNET.reach && d > 0.05) {
         const p = MAGNET.pull * (1 - d / MAGNET.reach) / d;
@@ -268,7 +270,7 @@ export class World {
       }
     }
     b.blown = 0;
-    for (const g of this.guns) {
+    if (b.state !== 'can') for (const g of this.guns) {
       const dx = b.x - g.px, dy = b.y - g.py, along = dx * g.x + dy * g.y, off = dy * g.x - dx * g.y;
       const wide = BLOW.wide + BLOW.spread * along;
       if (along > -0.3 && along < BLOW.reach && off < wide && off > -wide) {
@@ -323,12 +325,14 @@ export class World {
     if (b.state === 'fall') {
       if (b.vx * b.vx + b.vy * b.vy < 0.12) b.rest += DT; else b.rest = 0;
       // It can tremble in a magnet's grip or on the hot air for ever, so also ask whether it's getting anywhere.
+      // Everywhere it's been in the last second and a half has to fit in a small box: a ball that only happens to be
+      // passing the same spot again is still going.
+      b.x0 = Math.min(b.x0 ?? b.x, b.x); b.x1 = Math.max(b.x1 ?? b.x, b.x); b.y0 = Math.min(b.y0 ?? b.y, b.y); b.y1 = Math.max(b.y1 ?? b.y, b.y);
       if ((b.count = (b.count ?? 0) + 1) % 360 === 0) {
-        const dx = b.x - (b.sx ?? -9), dy = b.y - (b.sy ?? -9);
-        if (dx * dx + dy * dy < 0.09) b.rest = 9;
-        b.sx = b.x; b.sy = b.y;
+        if (b.x1 - b.x0 < 0.3 && b.y1 - b.y0 < 0.3) b.rest = 9;
+        b.x0 = b.x1 = b.x; b.y0 = b.y1 = b.y;
       }
-      if (b.rest > 0.9 || this.t - b.born > MAX_T) { b.state = 'stuck'; b.end = this.t; }
+      if (b.rest > 0.9 || this.t - b.born > this.maxT) { b.state = 'stuck'; b.end = this.t; }
     }
   }
 

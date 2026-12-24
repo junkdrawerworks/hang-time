@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { run, misfit, RING, TOOLS, World, W, R, BENCH, COLS, ROWS } from '../js/sim.js';
+import { run, misfit, RING, TOOLS, World, W, R, BENCH, CAN, COLS, ROWS } from '../js/sim.js';
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
@@ -67,6 +67,25 @@ test('the ball stays on the wall whatever it hits', () => {
     for (let s = 0; s < 240 * 21 && b.state === 'fall'; s++) { w.step(); assert.ok(b.x > 0 && b.x < W && b.y < BENCH && b.y > -30 && Number.isFinite(b.vx), `wall ${n}: ${JSON.stringify(up)}`); }
     assert.notEqual(b.state, 'fall', `wall ${n} never ends`);
   }
+});
+test('once it’s in the can it stays there, however near a magnet hangs', () => {
+  for (const [name, code] of all) {
+    const b = unpack(code), w = new World({ tools: [...b.fixed, ...b.sol], can: b.can, washers: b.washers }), k = w.drop(b.drop);
+    while (k.state === 'fall') w.step();
+    for (let i = 0; i < 240; i++) { w.step(); assert.ok(k.y > b.can.y - CAN.h - R && Math.abs(k.x - b.can.x) < CAN.half, `${name}: out of the can again`); }
+  }
+});
+test('only a ball that’s getting nowhere is called stuck', () => {
+  // Passing the same spot a second and a half later, at speed and over the can, isn't stuck.
+  const b = unpack('6.5|10,16.2|w3a20,t8cj0|h|h8440|69aaad');
+  assert.equal(run(b, [unpackTool('h6120')]).state, 'can');
+  // Bouncing straight up and down on a tape measure for ever is: after twelve seconds, or longer where that's asked for.
+  const over = { drop: 5.5, can: null, fixed: [], washers: [] }, tape = unpackTool('t5500');
+  const forever = run(over, [tape]);
+  assert.equal(forever.state, 'stuck'); assert.ok(forever.t > 11.9 && forever.t < 12.1, `${forever.t} s`);
+  const w = new World({ tools: [tape], maxT: 20 }), k = w.drop(5.5);
+  while (k.state === 'fall') w.step();
+  assert.ok(w.t > 19.9 && w.t < 20.1, `${w.t} s`);
 });
 test('nothing about the physics has moved since the boards were made', () => {
   // The exact resting place of every answer. If this changes, the boards need making again (tools/mine.mjs).

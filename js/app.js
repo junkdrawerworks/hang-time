@@ -380,7 +380,8 @@ function heard(kind, i, surface, speed, b) {
 }
 function knock(i, speed) { if (calm.matches) return; const j = jig.get(i) ?? { a: 0, v: 0 }; j.v += (Math.random() < 0.5 ? -1 : 1) * Math.min(1.7, speed * 0.13); jig.set(i, j); poke(); }
 
-const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard });
+// Long bounces are the point of Free hang, so a ball gets longer there before it's called stuck.
+const newWorld = () => new World({ tools: [...board.fixed, ...up], can: board.can, washers: board.washers, onHit: heard, maxT: mode === 'free' ? 20 : undefined });
 function refit() { const was = world; world = newWorld(); world.balls = was.balls; world.t = was.t; }
 
 function press() {
