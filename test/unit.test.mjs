@@ -16,6 +16,7 @@ test('every board can be done with its own tools, washers and all', () => {
     const b = unpack(code), out = run(b, b.sol);
     assert.equal(out.state, 'can', name);
     assert.equal(out.got, 7, name + ': washers');
+    assert.ok(out.t < 7.9, `${name} takes ${out.t.toFixed(1)} s: after 8 the game calls a run hopeless`);
     assert.deepEqual([...b.bag].sort(), b.sol.map(t => t.k).sort(), name + ': the drawer');
   }
 });

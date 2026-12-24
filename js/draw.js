@@ -335,6 +335,10 @@ export class Painter {
       while (gone < l) { const f = gone / l; c.globalAlpha = alpha; c.beginPath(); c.arc(ax + (bx - ax) * f, ay + (by - ay) * f, 0.065, 0, TAU); c.fill(); gone += 0.42; }
       gone -= l;
     }
+    if (points.end === 'stuck') { // and a ring round where it got no further
+      const [x, y] = points[points.length - 1];
+      c.globalAlpha = alpha; c.beginPath(); c.arc(x, y, R, 0, TAU); c.strokeStyle = colour; c.lineWidth = 0.08; c.stroke();
+    }
     c.globalAlpha = 1;
   }
   peg(x, y, good) { const c = this.c; c.beginPath(); c.arc(x, y, 0.24, 0, TAU); c.strokeStyle = good ? '#ffd35c' : '#ff5a3c'; c.lineWidth = 0.08; c.stroke(); }

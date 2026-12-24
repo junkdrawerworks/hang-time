@@ -203,6 +203,14 @@ const follow = (p, hash) => p.evaluate(h => new Promise(done => { addEventListen
 const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !document.getElementById(id).hidden; return { id: s.id, up: s.up.map(t => t.k).join(), words: shows('say') ? document.getElementById('say').textContent : '', buttons: shows('loose') }; });
 const redrawn = p => p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); // to the size the screen is now
 const keptIn = p => p.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
+// For `before`: the frames wait to be run by hand, so what's on screen at any moment is known. step(n) runs n of them, a
+// sixtieth of a second apart (or ms), and run() the rest of the drop, and says how many that took.
+const byHand = () => {
+  let queue = [], now = 0;
+  window.requestAnimationFrame = f => queue.push(f);
+  window.step = (n = 1, ms = 1000 / 60) => { while (n-- > 0) { now += ms; for (const f of queue.splice(0)) f(now); } return queue.length; };
+  window.run = () => { let n = 0; for (; hangTime.state.phase === 'run' && n < 2000; n++) window.step(); return n; };
+};
 async function win(p, n) { // board n with its own answer, or whatever's open
   await p.evaluate(n => { if (n) hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); }, n);
   await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 });
@@ -493,6 +501,21 @@ await page.tap('#drip');
     counted++; assert.deepEqual([+said[1], said[2]], [Math.max(1, Math.round(Math.abs(end[0] - can) - 0.78)), end[0] < can ? 'left' : 'right'], `board ${n}: ${say} ${end}`);
   }
   assert.ok(counted >= 3, `${counted} of them counted`);
+  await p.context().close();
+}
+
+// A run that's getting nowhere says so while there's still time to stop it, and leaves a ring where the ball was. What it's
+// sitting on is the one that's under it, and a taped one is called that when the drawer has one the same.
+{
+  const p = await visit({ at: 67, got: { 1: 7 }, drops: { 67: 9 }, met: { wrench: 1, saw: 1, tape: 1, magnet: 1, gun: 1, funnel: 1, elbow: 1, hammer: 1 } }, { before: byHand });
+  const drop = (bag, fixed, list) => p.evaluate(([bag, fixed, l]) => { hangTime.openBoard(67); Object.assign(hangTime.state.board, { bag, fixed, washers: [] }); hangTime.hang(l); hangTime.press(); }, [bag, fixed, list]), said = () => p.locator('#say').innerText();
+  const tin = await p.evaluate(() => { hangTime.openBoard(67); return hangTime.state.board.drop; }), tape = { k: 'tape', c: Math.floor(tin), row: 6, r: 0, f: 0 };
+  await drop(['tape'], [], [tape]); await p.evaluate(() => step(470)); assert.equal(await said(), ''); await p.evaluate(() => step(20)); assert.equal(await said(), 'Going nowhere. Tap Stop when you’ve seen enough.');
+  await p.evaluate(() => hangTime.press()); assert.equal(await said(), '', 'stopped: that’s not what to do any more');
+  await drop(['tape'], [], [tape]); const n = await p.evaluate(() => run()); assert.ok(n > 720 && n < 780, `${n} frames`); assert.notEqual(await said(), 'Going nowhere. Tap Stop when you’ve seen enough.'); assert.equal(await p.evaluate(() => hangTime.state.chalk.end), 'stuck');
+  const saw = { k: 'saw', c: Math.floor(tin) - 2, row: 9, r: 0, f: 0 }, plate = { k: 'plate', c: Math.floor(tin) + 2, row: 8, r: 0, f: 0 };
+  await drop(['saw'], [saw], []); await p.evaluate(() => run()); assert.equal(await said(), 'It’s sitting on the taped handsaw.');
+  await drop(['tape'], [saw, plate], []); await p.evaluate(() => run()); assert.equal(await said(), 'It’s sitting on the handsaw.', 'with the plate as near, but not under it');
   await p.context().close();
 }
 

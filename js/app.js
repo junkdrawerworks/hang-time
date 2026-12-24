@@ -1,4 +1,4 @@
-import { World, RING, TOOLS, COLS, ROWS, W, BENCH, CAN, DT, START_Y, misfit, away, heading } from './sim.js';
+import { World, RING, TOOLS, COLS, ROWS, W, BENCH, CAN, DT, R, misfit, away, heading, pieces } from './sim.js';
 import { Painter, icon, VIEW, MIDDLE } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
@@ -562,6 +562,7 @@ const last = { board: -1e9, drop: -1e9, end: -1e9 }; // when a board was opened 
 const mark = what => { last[what] = performance.now(); };
 const soon = (e, what, ms = 350) => e.detail > 0 && performance.now() - last[what] < ms;
 
+const LONG = Math.round(8 / DT); // no board's own answer takes this long, and few runs that take longer come to anything
 function press() {
   if (mode === 'free') {
     if (!world) world = newWorld();
@@ -583,10 +584,12 @@ $('drop').addEventListener('click', e => { if (soon(e, 'board') || soon(e, 'end'
 function halt() { // stop the run where it is, and leave its chalk line
   if (telling) hush();
   if (mode === 'free' || phase !== 'run') return;
+  if (steps >= LONG) say('');
   phase = 'hang'; chalk = trail; world = null; ball = null; snd.quiet(); dress();
 }
 function done() { // the ball has stopped being interesting
   const b = ball, state = b.state, [x] = trail[trail.length - 1]; // the ball has rolled on since it landed
+  const seat = state === 'stuck' && under(b);
   mark('end');
   chalk = trail; world = null; ball = null; snd.quiet();
   if (state === 'can') return won(b);
@@ -594,14 +597,24 @@ function done() { // the ball has stopped being interesting
   const miss = Math.abs(x - board.can.x) - CAN.half;
   const [line] = board.sol, there = learning() && up.find(t => t.c === line.c && t.row === line.row);
   if (learning() && there?.r !== line.r) say(there ? 'Tap the wrench, then pull the yellow handle until it fills the outline.' : FOLLOW);
-  else if (state === 'stuck') { const last = lastHit(b); say(last === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : last ? `It’s sitting on ${THE[last]}.` : 'It isn’t going anywhere.'); }
+  else if (state === 'stuck') say(seat?.k === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : seat ? `It’s sitting on ${board.fixed.includes(seat) && board.bag.includes(seat.k) ? THE[seat.k].replace('the', 'the taped') : THE[seat.k]}.` : 'It isn’t going anywhere.');
   else if (rim) say('Off the can. So close.');
   else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
   else if (unmet()) { introduce(unmet()); keep(); }
   else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${x < board.can.x ? 'left' : 'right'} of the can.`);
   dress();
 }
-function lastHit(b) { let best = null, near = 0.6; for (const t of [...board.fixed, ...up]) { const d = away(t, b.x, b.y); if (d < near) { near = d; best = t.k; } } return best; }
+function under(b) { // what it's sitting on: of the tools it's touching, the one that has it from lowest down
+  const near = [];
+  world.tools.forEach((t, i) => {
+    const h = world.hammers.find(h => h.i === i);
+    for (const [ax, ay, bx, by, r] of pieces(t, h && [h.x, h.y])) {
+      const vx = bx - ax, vy = by - ay, f = Math.max(0, Math.min(1, ((b.x - ax) * vx + (b.y - ay) * vy) / (vx * vx + vy * vy || 1))), dx = b.x - ax - f * vx, dy = b.y - ay - f * vy, d = Math.hypot(dx, dy);
+      if (d < r + R + 0.3) near.push({ t, gap: Math.max(0.05, d - r - R), y: b.y - dy + dy / d * r });
+    }
+  });
+  return near.sort((a, b) => a.gap - b.gap || b.y - a.y)[0]?.t;
+}
 
 function won(b) {
   phase = 'won'; older = null;
@@ -700,6 +713,7 @@ function advance(dt) {
       if (mode !== 'free' && !trail.end) { // the chalk line stops where the ball lands
         if (ball.state !== 'fall') trail.end = ball.state;
         if (++steps % 4 === 0 || trail.end) trail.push([ball.x, ball.y]);
+        if (steps === LONG && !trail.end) say('Going nowhere. Tap Stop when you’ve seen enough.');
       }
     }
     const blow = world.guns.length ? (world.balls.some(b => b.blown) ? 2 : 1) : 0;
