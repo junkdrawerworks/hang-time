@@ -139,7 +139,12 @@ const newHere = () => mode === 'free' && !save.met.free && !save.free;
 function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1; keep(); strip(); } }
 function strip() {
   $('first').textContent = `Every wrench is a note. Press Keep dropping, then move ${up.some(t => t.k === 'wrench') ? 'one' : 'something'}.`;
-  for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere(); // whatever is there: a box to copy from can stand in for Share
+  // With nothing hanging there's nothing to clear or to share, and Clear hangs the first wall again instead.
+  const bare = !up.length, clear = $('clear');
+  if (bare) $('loose').querySelector('.copy')?.dispatchEvent(new Event('blur'));
+  for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere() || (bare && e.id === 'share'); // whatever is there: a box to copy from can stand in for Share
+  clear.textContent = bare ? 'First wall' : 'Clear';
+  if (bare) clear.setAttribute('aria-label', 'Hang the wall Free hang starts with'); else clear.removeAttribute('aria-label');
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
@@ -170,7 +175,7 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
   $('where').textContent = whose === 'guest' ? 'Sent wall' : 'Free hang';
   say('');
   dress();
-  if (whose === 'guest') tell('Somebody sent you this wall.' + (save.free ? ' Yours is still in Free hang.' : ''));
+  if (whose === 'guest') tell('Somebody sent you this wall. Press Keep dropping to hear it.' + (save.free ? ' Yours is still in Free hang.' : ''));
   layOut();
 }
 // What an address can ask for. #day=2026-12-24 comes after the text Share makes, and is always today's board. Messages are
@@ -691,7 +696,7 @@ const falling = () => mode === 'free' && world;
 // The big button turns into another one under the thumb: Drop into Stop, Stop into the card, Next board into Drop. So a
 // tap that comes in the same breath as the last one was meant for what was there before, and does nothing. Keys say
 // what they mean, and have no detail.
-const last = { board: -1e9, drop: -1e9, end: -1e9 }; // when a board was opened with a tap, a ball dropped, and a run ended
+const last = { board: -1e9, drop: -1e9, end: -1e9, clear: -1e9 }; // when a board was opened with a tap, a ball dropped, a run ended, and the wall was cleared
 const mark = what => { last[what] = performance.now(); };
 const soon = (e, what, ms = 350) => e.detail > 0 && performance.now() - last[what] < ms;
 
@@ -877,8 +882,13 @@ function showBeat() {
 }
 $('beat').addEventListener('input', showBeat);
 $('beat').addEventListener('change', () => { remember(); dress(); });
-$('clear').addEventListener('click', () => { if (up.length) { up = []; moved(); } });
-$('share').addEventListener('click', e => send(id === 'guest' ? 'A wall in Hang Time:' : 'A wall I hung in Hang Time:', SITE + '#w=' + encodeURIComponent(wall()), e.currentTarget));
+$('clear').addEventListener('click', e => {
+  if (up.length) { up = []; mark('clear'); moved(); announce('Cleared.'); return; }
+  if (soon(e, 'clear')) return;
+  step(); putUp(FIRST_WALL); store(); if (falling()) refit();
+  snd.thunk(); dress(); announce(`${plural(up.length, 'tool')} up.`);
+});
+$('share').addEventListener('click', e => send(`A wall${id === 'guest' ? '' : ' I hung'} in Hang Time. Press Keep dropping and listen:`, SITE + '#w=' + encodeURIComponent(wall()), e.currentTarget));
 
 // ---- Every frame -------------------------------------------------------------------------------------------------
 

@@ -446,8 +446,8 @@ await page.tap('#drip');
   await p.evaluate(() => { hangTime.openFree(); hangTime.hang(hangTime.state.up.slice(0, 5)); });
   const own = (await keptIn(p)).free;
   await p.goto('about:blank'); await p.goto(base + wallLink('5.5|2,16.2|||t4720,m8300|')); await p.waitForFunction(() => window.hangTime);
-  assert.deepEqual(await inFree(p), { id: 'guest', up: 'tape,magnet', words: 'Somebody sent you this wall. Yours is still in Free hang.', buttons: false });
-  await p.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 5000 });
+  assert.deepEqual(await inFree(p), { id: 'guest', up: 'tape,magnet', words: 'Somebody sent you this wall. Press Keep dropping to hear it. Yours is still in Free hang.', buttons: false });
+  await p.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 9000 });
   assert.equal((await inFree(p)).buttons, true, 'and then the buttons are back');
   await p.reload(); await p.waitForFunction(() => window.hangTime);
   assert.deepEqual([(await inFree(p)).id, (await inFree(p)).up], ['guest', 'tape,magnet'], 'a reload loses nothing');
@@ -518,6 +518,25 @@ await page.tap('#drip');
   }
   assert.ok(Math.abs(await size() - before) < 8, `the save went from ${before} to ${await size()}`);
   await p.context().close();
+}
+
+// With nothing hanging in Free hang, Clear hangs the wall it starts with, which used to be gone for good once it had been
+// cleared. An empty wall is left empty until then, and there's nothing to share.
+{
+  const p = await visit({ at: 'free', free: '5.5|10,16.2|||t4720,w65404||0.9', met: { free: 1 } }, { permissions: ['clipboard-read', 'clipboard-write'] }), kept = async () => { const s = await keptIn(p); return s[s.at]; }, own = '5.5|10,16.2|||t4720,w65404||0.9', empty = '5.5|10,16.2|||||0.9', first = '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|';
+  const button = () => p.evaluate(() => { const b = document.getElementById('clear'), s = document.getElementById('share'); return [b.textContent, b.getAttribute('aria-label') ?? '', s && s.offsetWidth ? 'Share' : ''].join(' | '); }), clear = 'Clear |  | Share', again = 'First wall | Hang the wall Free hang starts with | ';
+  const hold = yes => p.evaluate(yes => { const t = performance.now(); if (yes) performance.now = () => t; else delete performance.now; }, yes), matches = () => p.evaluate(() => hangTime.state.world.tools.length === hangTime.state.up.length && hangTime.state.world.tools.every((t, i) => t === hangTime.state.up[i]));
+  assert.equal(await button(), clear); await hold(true); await p.tap('#clear'); await p.tap('#clear'); await hold(false); assert.deepEqual([await kept(), await button()], [empty, again], 'two taps clear it');
+  await p.reload(); await p.waitForFunction(() => window.hangTime); assert.deepEqual([await kept(), await button()], [empty, again], 'and it stays empty');
+  await p.tap('#clear'); assert.deepEqual([await kept(), await button(), await p.evaluate(() => [hangTime.state.steps.join(), document.getElementById('secs').textContent].join())], [first, clear, '1,0,1.6 s']); await p.tap('#undo'); assert.deepEqual([await kept(), await button()], [empty, again], 'one step back');
+  // By the keys, with balls falling: the focus stays on the button, and the balls meet what's there.
+  await p.tap('#drip'); await p.focus('#clear'); await p.keyboard.press('Enter'); assert.deepEqual([await kept(), await matches()], [first, true]); await p.keyboard.press('Enter'); assert.deepEqual([await kept(), await matches()], ['3.5|9,16.2||||', true]); await p.keyboard.press('Enter'); assert.deepEqual([await kept(), await matches(), await p.evaluate(() => document.activeElement.id)], [first, true, 'clear']);
+  // One that was sent, emptied, says and does the same, in its own place. What goes with a link says to listen.
+  const copied = async () => { await p.evaluate(() => navigator.clipboard.writeText('')); await p.tap('#share'); await p.waitForFunction(() => document.getElementById('share').textContent === 'Copied'); return (await p.evaluate(() => navigator.clipboard.readText())).split('\n')[0]; };
+  assert.equal(await copied(), 'A wall I hung in Hang Time. Press Keep dropping and listen:'); await follow(p, wallLink('5.5|2,16.2|||t4720|')); await p.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 9000 }); assert.equal(await copied(), 'A wall in Hang Time. Press Keep dropping and listen:');
+  await p.tap('#clear'); assert.equal(await button(), again); await breath(p); await p.tap('#clear'); assert.deepEqual([(await keptIn(p)).guest, (await keptIn(p)).free], [first, first]); await p.tap('#undo'); assert.equal((await keptIn(p)).guest, '5.5|2,16.2||||');
+  await p.context().close();
+  const q = await visit(null, { url: base + wallLink('5.5|2,16.2|||t4720|') }); assert.equal((await inFree(q)).words, 'Somebody sent you this wall. Press Keep dropping to hear it.', 'somebody with no wall of their own'); await q.context().close();
 }
 
 // Whatever else is opened, the game knows which board they were on.
@@ -1164,7 +1183,7 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
   await p.click('#share'); await p.waitForFunction(() => document.getElementById('share').textContent === 'Copied');
   await p.click('#share'); await p.waitForTimeout(2000);
   assert.equal(await p.locator('#share').innerText(), 'Share');
-  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^A wall I hung in Hang Time:\nhttps:\/\/hang-time\.junkdrawer\.works\/#w=/);
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^A wall I hung in Hang Time\. Press Keep dropping and listen:\nhttps:\/\/hang-time\.junkdrawer\.works\/#w=/);
   // Where copying isn't allowed the link stands there to be copied by hand, and the game goes on around it.
   await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }); await p.click('#share'); assert.match(await p.locator('.copy').inputValue(), /#w=/);
   await p.keyboard.press(']'); await p.keyboard.press('Escape'); await p.evaluate(() => hangTime.openBoard(1)); assert.deepEqual(await p.evaluate(() => [hangTime.state.id, document.getElementById('where').textContent]), ['1', 'Board 1']);
