@@ -251,6 +251,7 @@ test('two wrenches struck together are two notes, one struck twice in a breath i
     assert.equal(snd.now(), 5); ac.currentTime = 5.5; assert.deepEqual(notes(() => snd.hit('steel', 7, { s: 2 }, 3, 5.2)), [[587, 5.5]], 'one that’s already late is heard at once');
     ac.currentTime = 6; assert.deepEqual(notes(() => { snd.hit('ball', 7, null, -4); snd.hit('steel', 7, { s: 1 }, 2); }), [[659, 6]], 'a ball against a ball isn’t a wrench, and doesn’t hush one');
     ac.currentTime = 6.5; assert.deepEqual(notes(() => snd.tonk(6.504)), [[440, 6.504]], 'Free hang’s can is one beat, on time');
+    assert.deepEqual(notes(() => { snd.thunk(); snd.note(2, 0.06); }), [[587, 6.56]], 'a wrench that’s hung says its note once, after the knock'); assert.deepEqual(notes(() => snd.thunk()), []);
     ac.currentTime = 7; snd.sleep(); assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0); snd.landed(true); }), [], 'nor is anything saved up while it sleeps');
     snd.wake(); assert.equal(notes(() => snd.hit('steel', 7, { s: 0 }, 0)).length, 1);
   } finally { delete globalThis.window; }

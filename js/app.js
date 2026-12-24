@@ -138,6 +138,7 @@ function hush() { clearTimeout(telling); telling = 0; strip(); }
 const newHere = () => mode === 'free' && !save.met.free && !save.free;
 function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1; keep(); strip(); } }
 function strip() {
+  $('first').textContent = `Every wrench is a note. Press Keep dropping, then move ${up.some(t => t.k === 'wrench') ? 'one' : 'something'}.`;
   for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere(); // whatever is there: a box to copy from can stand in for Share
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
@@ -387,7 +388,7 @@ function swing(t, by) { // to the next angle that fits, that way round
     if (i === 24 / step) t.r = was;
   }
   if (t.r === was) { refuse(t); announce('There’s no other way it can hang from there.'); return; }
-  snd.thunk(); comeRound(t, RING[was]); moved(t);
+  snd.thunk(); ring(t, 0.06); comeRound(t, RING[was]); moved(t);
 }
 function flip(t) {
   t.f = t.f ? 0 : 1;
@@ -395,7 +396,8 @@ function flip(t) {
   if (why) { t.f = t.f ? 0 : 1; refuse(t); tell(WONT[why]); return; }
   hung(t); moved(t);
 }
-const hung = t => { snd.thunk(); knock(t, 10); }; // it rocks on its hook and settles
+const hung = t => { snd.thunk(); knock(t, 10); ring(t, 0.06); }; // it rocks on its hook and settles
+const ring = (t, at) => { if (mode === 'free' && t.k === 'wrench') snd.note(t.s, at); }; // Free hang is an instrument, so there a wrench says its note when it's hung, swung or picked
 const refuse = t => { snd.nope(); show(() => Object.assign(joggle(t), { v: 3.2, on: 'shake' })); };
 function takeDown(t) { up = up.filter(x => x !== t); if (sel === t) sel = null; snd.thunk(); moved(); announce(`${capital(called(t))} taken down.`); }
 function moved(t) {
@@ -446,7 +448,7 @@ function goRound(by, list = mode === 'free' ? [...up, 'tin', 'can'] : up) {
   halt(); if (phase === 'won') return; if (telling) hush();
   const at = list.indexOf(slider || sel), it = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
   [sel, slider] = typeof it === 'string' ? [null, it] : [it, ''];
-  touched(); dress(); announce(describe(it));
+  touched(); if (sel) ring(sel); dress(); announce(describe(it));
 }
 function slide(by) { // the tin or the can, half a hole at a time, over whatever's in the way
   const can = slider === 'can';
@@ -584,10 +586,10 @@ function letGo(e, cancelled) {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag; drag = null; cv.classList.remove('held');
   if (d.tray) return;
-  if (d.swing) { const bad = fits(d.swing); if (cancelled) d.swing.r = d.from; else if (bad) { const at = RING[d.swing.r]; d.swing.r = d.was; snd.nope(); comeRound(d.swing, at); } moved(d.swing); return; }
+  if (d.swing) { const bad = fits(d.swing); if (cancelled) d.swing.r = d.from; else if (bad) { const at = RING[d.swing.r]; d.swing.r = d.was; snd.nope(); comeRound(d.swing, at); } else if (d.swing.r !== d.from) ring(d.swing); moved(d.swing); return; }
   if (d.t) {
     const t = d.t;
-    if (!d.moved) { if (d.had && TOOLS[t.k].turn && !cancelled) swing(t, 1); else dress(); return; } // tapped again: swing it one hole on
+    if (!d.moved) { if (d.had && TOOLS[t.k].turn && !cancelled) swing(t, 1); else { if (!cancelled) ring(t); dress(); } return; } // tapped again: swing it one hole on
     if (cancelled) { if (d.fresh) dress(); else { Object.assign(t, d.from); moved(t); } return; }
     if (d.out) { if (d.fresh) dress(); else takeDown(t); return; }
     if (d.to) { Object.assign(t, d.to); if (d.fresh) up.push(t); sel = t; hung(t); moved(t); return; }

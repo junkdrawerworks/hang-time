@@ -261,6 +261,20 @@ async function win(p, n) { // board n with its own answer, or whatever's open
   await p.context().close();
 }
 
+// Free hang is an instrument, so there a wrench says its own note, once, each time it's hung, moved, swung or picked. Nothing
+// else does, and nothing on a board.
+{
+  const p = await visit({ at: 'free', free: '3.5|9,16.2||||', met: { free: 1, wrench: 1 } }, { before: () => { window.notes = []; const set = AudioParam.prototype.setValueAtTime; AudioParam.prototype.setValueAtTime = function (v, t) { if ([784, 659, 587, 523, 440].includes(Math.round(v))) notes.push(Math.round(v)); return set.call(this, v, t); }; } }), hand = await finger(p);
+  const heard = async f => { await p.evaluate(() => { notes.length = 0; }); await f(); return p.evaluate(() => notes.join()); }, key = k => () => p.keyboard.press(k), tile = n => p.locator('#drawer button').nth(n);
+  assert.equal(await heard(() => tile(0).tap()), '784', 'the 10 mm'); assert.equal(await heard(() => tile(3).tap()), '523', 'the 17 mm'); assert.equal(await heard(() => p.evaluate(() => document.querySelector('#drawer [data-k="saw"]').click())), '', 'a handsaw'); await p.keyboard.press('Delete');
+  await p.focus('#wall'); for (const [k, note] of [[']', '784'], [']', '523'], ['r', '523'], ['ArrowDown', '523'], [']', ''], [']', ''], [']', '784'], ['Delete', '']]) assert.equal(await heard(key(k)), note, `${k}: ${note}`);
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 3, row: 6, r: 0, f: 0, s: 4 }])); const on = await hand.at(5, 6.5);
+  assert.equal(await heard(() => hand.tap(...on)), '440', 'a tap picks it'); assert.equal(await heard(() => hand.tap(...on)), '440', 'and swings it'); assert.equal(await heard(() => hand.drag(on, [on[0], on[1] + 90])), '440', 'dragged');
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 3, row: 6, r: 0, f: 0, s: 4 }])); await hand.tap(...on); const [hx, hy] = await hand.at(3.5 + 5.5, 6.5); assert.equal(await heard(() => hand.drag([hx, hy], [hx - 40, hy + 100])), '440', 'round by the handle'); assert.ok(await p.evaluate(() => hangTime.state.up[0].r > 1));
+  await p.evaluate(() => hangTime.openBoard(1)); await p.focus('#drawer button'); assert.equal(await heard(async () => { for (const k of ['Enter', 'r', 'ArrowDown', ']']) await p.keyboard.press(k); }), '', 'on a board'); assert.equal(await p.evaluate(() => hangTime.state.sel?.k), 'wrench');
+  await p.context().close();
+}
+
 // Measured, since nobody hears it: five wrenches at once don't crackle, the can is the loudest thing there is, and through
 // something like a phone's speaker, which has nothing under 350 Hz, a refusal and a miss can still be heard beside a wrench.
 {
@@ -272,8 +286,8 @@ async function win(p, n) { // board n with its own answer, or whatever's open
     return [20 * Math.log10(heard.reduce((a, v) => Math.max(a, Math.abs(v)), 0)), 10 * Math.log10(most)];
   }, f);
   const [five] = await level('s => { for (let i = 0; i < 5; i++) s.hit("steel", 17, { s: i }, i); }'); assert.ok(five < -1, `five wrenches peak at ${five} dBFS`);
-  const [, wrench] = await level('s => s.hit("steel", 7, { s: 1 }, 0)'), [, hard] = await level('s => s.hit("steel", 14, { s: 1 }, 0)'), [, can] = await level('s => s.landed(false)'), [, no] = await level('s => s.nope()'), [, bench] = await level('s => s.hit("pine", 24, null, -3)');
-  assert.ok(can > hard && no > wrench - 16 && bench > wrench - 6, JSON.stringify({ wrench, hard, can, no, bench }));
+  const [, wrench] = await level('s => s.hit("steel", 7, { s: 1 }, 0)'), [, says] = await level('s => s.note(1)'), [, beat] = await level('s => s.tonk()'), [, hard] = await level('s => s.hit("steel", 14, { s: 1 }, 0)'), [, can] = await level('s => s.landed(false)'), [, no] = await level('s => s.nope()'), [, bench] = await level('s => s.hit("pine", 24, null, -3)');
+  assert.ok(can > hard && no > wrench - 16 && bench > wrench - 6, JSON.stringify({ wrench, hard, can, no, bench })); assert.ok(says < wrench && says > wrench - 6 && beat < wrench - 4, JSON.stringify({ wrench, says, beat })); // and Free hang's own two, under the tune
   await p.context().close();
 }
 
@@ -1106,10 +1120,11 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 {
   const shown = p => p.evaluate(() => ['drip', 'first', 'beat', 'share', 'clear'].filter(id => document.getElementById(id).offsetWidth).join());
   for (const touch of [p => p.tap('#drip'), async p => { const f = await finger(p); await f.drag(await f.at(3.5, -0.8), await f.at(6, -0.8)); }, p => p.tap('#drawer button').then(() => p.keyboard.press('Escape'))]) {
-    const p = await visit(); await p.evaluate(() => hangTime.openFree()); assert.equal(await shown(p), 'drip,first'); await touch(p); assert.equal(await shown(p), 'drip,beat,share,clear');
+    const p = await visit(); await p.evaluate(() => hangTime.openFree()); assert.equal(await shown(p), 'drip,first'); assert.equal(await p.locator('#first').innerText(), 'Every wrench is a note. Press Keep dropping, then move one.'); await touch(p); assert.equal(await shown(p), 'drip,beat,share,clear');
     await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await shown(p), 'drip,beat,share,clear'); await p.context().close();
   }
   const old = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00,w65404|' }); assert.equal(await shown(old), 'drip,beat,share,clear', 'somebody who has been here before'); await old.context().close();
+  const sent = await visit(null, { url: base + wallLink('5.5|2,16.2|||t4720,m8300|') }); await sent.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 9000 }); assert.equal(await shown(sent), 'drip,first'); assert.equal(await sent.locator('#first').innerText(), 'Every wrench is a note. Press Keep dropping, then move something.', 'with no wrench up'); await sent.context().close();
   // The drawer never looks full when there's more: half a tool shows at the end, and that side fades.
   for (const width of [320, 360, 375, 390, 393, 412, 430]) {
     const p = await visit(null, { viewport: { width, height: 800 } }); await p.evaluate(() => hangTime.openFree()); await p.waitForTimeout(60);
