@@ -255,6 +255,10 @@ test('the wall in Free hang: the one changed last stays, and one that makes way 
   // Whatever is hung on either after that goes to both, and one that this device has never had isn't kept away by an empty wall.
   change(b, C); drive = sync(b, drive); drive = sync(a, drive); assert.deepEqual([a.save.free, a.aside], [C, null]); change(a, bare); drive = sync(a, drive); change(a, A); drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A, { wall: C, whose: '' }]);
   change(a, bare); a.save.freeAt += 1e6; drive = sync(a, drive); change(b, B); drive = sync(b, drive); drive = sync(a, drive); assert.equal(a.save.free, B, 'though its clock says it was cleared later');
+  // Cleared here, and changed on the other device after that, though it ended up as it was: that's a change, so it comes.
+  { const x = wall(A, 5), y = wall('', 0); let d = sync(x, ''); d = sync(y, d); change(y, bare); d = sync(y, d); assert.equal(y.save.free, bare); change(x, B); change(x, A); d = sync(x, d); d = sync(y, d); assert.equal(y.save.free, A); }
+  // One that comes from Drive in place of an empty one is there in the browser's other tabs too, though it was hung before the clearing.
+  { const y = wall(bare, 9), tab = read(JSON.stringify(y.save)); sync(y, sync(wall(A, 5), '')); fold(tab, JSON.stringify(y.save)); assert.equal(tab.free, A); }
   // An old wall that takes the place of an empty one isn't any newer for that: what was hung on a third device meanwhile, and gets to Drive last, stays.
   { const x = wall(A, 5), y = wall(bare, 9), z = wall(B, 7); let d = sync(x, ''); d = sync(y, d); assert.equal(y.save.free, A); d = sync(y, d); d = sync(z, d); for (const one of [x, y, z]) { d = sync(one, d); assert.equal(one.save.free, B); } }
   // A clock that's behind doesn't lose a change made after the other device's.
