@@ -7,7 +7,7 @@ import { run, misfit, RING, TOOLS, World, W, R, BENCH, CAN, COLS, ROWS } from '.
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
-import { read } from '../js/save.js';
+import { read, firstWin } from '../js/save.js';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -72,6 +72,16 @@ test('a save is brought up through every release it missed, and a new one starts
   assert.equal(read(JSON.stringify({ set: 5 }), 4, redone).set, 5, 'a copy older than the save leaves it be');
   for (const none of [null, '', 'half a fi', 'null', '7', '[]']) assert.deepEqual([read(none).got, read(none).lines, read(none).set, read(none).at], [{}, { 1: 1 }, SET, 1]);
   assert.deepEqual(read('{"got":null,"up":3,"lines":[],"drops":null}').lines, { 1: 1 });
+});
+test('the first win keeps how many drops it took, once', () => {
+  const s = read(readFileSync(new URL('./save-first-release.json', import.meta.url), 'utf8'));
+  assert.deepEqual(s.won, {}, 'nothing is made up for the boards already done');
+  firstWin(s, '7'); assert.equal(s.won[7], undefined, 'board 7 was done before this was kept');
+  s.drops[13] = 4; firstWin(s, '13'); s.got[13] = 1; s.drops[13] = 9; firstWin(s, '13'); assert.equal(s.won[13], 4);
+  // Board 15 was done, and has been remade since: the first win on the new one counts.
+  s.drops[15] = 2; firstWin(s, '15'); s.drops[15] = 3; firstWin(s, '15'); assert.equal(s.won[15], 2);
+  assert.deepEqual(read(JSON.stringify(s)).won, { 13: 4, 15: 2 });
+  assert.deepEqual(read(JSON.stringify(s), SET + 1, { ...REDONE, [SET + 1]: [15] }).won, { 13: 4 }, 'and goes when the board is remade again');
 });
 test('the list of remade boards is in order, and leaves out the ones from launch night', () => {
   for (const [s, list] of Object.entries(REDONE)) { assert.ok(s >= 2 && s <= SET); assert.ok(list.length && list.every((n, i) => n >= 1 && n <= BOARDS.length && !(list[i - 1] >= n))); }

@@ -114,6 +114,10 @@ s = await state();
 assert.equal(s.phase, 'won');
 assert.equal(s.got[1], 7, 'with all three washers');
 assert.match(await page.locator('#result').innerText(), /In the can, washers and all/);
+// Done again, it says how many drops the first time took.
+await page.tap('#result .plain'); await page.tap('#drop'); await landed();
+assert.match(await page.locator('#result p').innerText(), /^Drop 2\. First time: drop 1\.$/);
+await page.tap('#menu'); assert.match(await page.locator('.tags button').first().getAttribute('aria-label'), /first time on drop 1$/); await page.tap('.close');
 await page.tap('#result .big');
 s = await state();
 assert.deepEqual([s.id, s.phase], ['2', 'hang']);

@@ -3,7 +3,7 @@ import { Painter, icon, VIEW, MIDDLE } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
-import { KEY, read } from './save.js';
+import { KEY, read, firstWin } from './save.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
 
@@ -423,8 +423,8 @@ function lastHit(b) { let best = null, near = 0.6; for (const t of [...board.fix
 function won(b) {
   phase = 'won';
   lastGot = b.got;
-  const n = save.drops[id], got = b.got, spare = board.bag.length - up.length;
-  if (mode === 'board') { if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
+  const n = save.drops[id], got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
+  if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
   else {
     const d = save.day[id] ?? {};
     save.day[id] = { done: true, drops: d.drops ?? n, got: bits(got) >= bits(d.got ?? 0) ? got : d.got };
@@ -432,7 +432,7 @@ function won(b) {
   keep(); dress();
   const last = mode === 'board' && +id === BOARDS.length;
   const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
-  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.';
+  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (first ? ` First time: drop ${first}.` : '');
   const more = mode === 'day' && run > 1 ? ` ${run} days running.` : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : '';
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
@@ -585,7 +585,7 @@ function fill() {
       const dots = el('em'); for (let i = 0; i < 3; i++) dots.append(el('i', got !== undefined && i < bits(got) ? 'has' : '')); b.append(dots);
       b.classList.toggle('done', got !== undefined); b.classList.toggle('here', mode === 'board' && +id === n);
       b.disabled = !isOpen(n);
-      b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers` : isOpen(n) ? '' : ', not open yet'}`);
+      b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers${save.won[n] ? `, first time on drop ${save.won[n]}` : ''}` : isOpen(n) ? '' : ', not open yet'}`);
       b.addEventListener('click', () => { openBoard(n); shut(); });
       g.append(b);
     }
