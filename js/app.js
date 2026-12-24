@@ -808,11 +808,15 @@ function shareDay(e) {
 }
 
 $('undo').addEventListener('click', () => { undo(); });
+// Whether a tool like this one already hangs just there. An elbow turned a quarter and flipped is the same shape, so it's
+// the shape that counts.
+const lies = t => pieces(t).map(([ax, ay, bx, by]) => [[ax, ay], [bx, by]].map(p => p.map(v => Math.round(v * 100)).join()).sort().join()).sort().join(' ');
+const filled = o => up.some(t => t.k === o.k && lies(t) === lies(o));
 $('hint').addEventListener('click', () => {
   if (mode === 'free' || phase === 'won') return;
   halt(); if (phase === 'won') return;
   sel = null;
-  const n = save.lines[id] ?? 0;
+  const from = save.lines[id] ?? 0, next = board.sol.findIndex((o, i) => i >= from && !filled(o)), n = next < 0 ? from : next; // what's hung right already gets its outline too, and one that says something new comes with it
   if (n >= board.sol.length) say('Every tool has its outline now.');
   else { save.lines[id] = n + 1; say(`Painted an outline for ${THE[board.sol[n].k]}.`); announce(`Painted an outline. ${describe(board.sol[n])}.`); keep(); }
   dress(); $('say').hidden = false;

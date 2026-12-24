@@ -347,6 +347,20 @@ for (const before of [() => { Storage.prototype.setItem = () => { throw new DOME
   await p.context().close();
 }
 
+// The outline button doesn't spend a tap on a tool that's hung right already, though it may be turned and flipped so that it
+// only comes to the same. Its outline is painted along with the next one that isn't.
+{
+  const p = await visit({ at: 24, got: { 23: 7 }, met: { wrench: 1, saw: 1, elbow: 1 } }), sol = await p.evaluate(() => hangTime.state.board.sol.map(t => ({ ...t })));
+  assert.deepEqual(sol.map(t => t.k), ['saw', 'elbow', 'saw']); assert.equal(sol[1].f, 1); const same = { ...sol[1], r: (sol[1].r + 6) % 24, f: 0 };
+  const tap = async (n, list) => { await p.evaluate(([n, l]) => { hangTime.state.save.lines[24] = n; hangTime.hang(l); }, [n, list]); await p.tap('#hint'); return p.evaluate(() => [document.getElementById('say').textContent, hangTime.state.save.lines[24]]); };
+  for (const [had, hung, now, said] of [
+    [0, [], 1, 'handsaw'], [0, [sol[0]], 2, 'pipe elbow'], [0, [sol[0], sol[1]], 3, 'handsaw'], [0, [sol[0], same], 3, 'handsaw'], [1, [sol[1]], 3, 'handsaw'],
+    [0, [sol[1]], 1, 'handsaw'], [0, [{ ...sol[0], r: (sol[0].r + 1) % 24 }], 1, 'handsaw'], [0, [sol[0], { ...same, f: 1 }], 2, 'pipe elbow'], [0, sol, 1, 'handsaw'], [2, sol, 3, 'handsaw'],
+  ]) assert.deepEqual(await tap(had, hung), [`Painted an outline for the ${said}.`, now], JSON.stringify([had, hung]));
+  assert.deepEqual(await tap(3, sol), ['Every tool has its outline now.', 3]);
+  await p.context().close();
+}
+
 // Near the frame a tool slides in to the nearest place it fits. Where another tool is in the way it goes back, and Free
 // hang says why.
 {
