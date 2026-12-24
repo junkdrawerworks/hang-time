@@ -7,8 +7,10 @@ import { run, misfit, RING, TOOLS, World, W, R, TOP, BENCH, CAN, COLS, ROWS } fr
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
-import { read, fold, damaged, wins, firstWin, bits, together, takeIn, sharedText, asText, isFile, changedAt } from '../js/save.js';
+import { read, fold, damaged, wins, firstWin, bits, together, takeIn, sharedText, asText, isFile, hangOwn, upIn } from '../js/save.js';
+import { TUNES, tuneOf } from '../js/tunes.js';
 import { inOrder, partWins, proper } from '../tools/answer.mjs';
+import { listen, offBeat, pattern } from '../tools/tune.mjs';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -185,8 +187,8 @@ test('a damaged save opens with whatever in it is still good', () => {
   for (const none of [null, '', '{}', JSON.stringify(good)]) assert.ok(!damaged(none));
 });
 // Google Drive: a device here is a save and what it remembers of its last sync, and `drive` is the file's text, as js/sync.js has them.
-const device = (x = {}, set = SET, redone = REDONE) => ({ save: read(JSON.stringify({ set, ...x }), set, redone), set, redone, joined: false, seen: '', aside: null });
-const sync = (d, drive) => { const { file, aside } = together(d.save, drive ? [JSON.parse(drive)] : [], { first: !d.joined, seen: d.seen }, d.set, d.redone); takeIn(d.save, file); Object.assign(d, { joined: true, seen: file.free, aside }); return asText(file); };
+const device = (x = {}, set = SET, redone = REDONE) => ({ save: read(JSON.stringify({ set, ...x }), set, redone), set, redone, joined: false, seen: '', at: -1, aside: null });
+const sync = (d, drive) => { const { file, aside, theirs } = together(d.save, drive ? [JSON.parse(drive)] : [], { first: !d.joined, seen: d.seen, at: d.at }, d.set, d.redone); takeIn(d.save, file, theirs ? undefined : -1); Object.assign(d, { joined: true, seen: file.free, at: d.save.freeAt, aside }); return asText(file); };
 test('through Drive, nothing that was won or counted goes, whoever syncs when', () => {
   let seed = 7; const rnd = n => (seed = seed * 48271 % 2147483647) % n, some = (n, f) => Object.fromEntries([...Array(n)].map(() => [1 + rnd(12), f()]));
   const play = () => ({ got: some(6, () => rnd(8)), won: some(4, () => 1 + rnd(9)), spare: some(4, () => rnd(3)), drops: some(6, () => 1 + rnd(30)), lines: some(3, () => 1 + rnd(3)), met: some(3, () => 1), day: Object.fromEntries([...Array(3)].map(() => [`2026-12-2${rnd(6)}`, rnd(4) ? { done: true, drops: 1 + rnd(9), got: rnd(8), best: 1 + rnd(9), lines: rnd(3), ...(rnd(3) ? {} : { late: true }) } : {}])) });
@@ -211,7 +213,7 @@ test('through Drive, nothing that was won or counted goes, whoever syncs when', 
 });
 test('what goes to Drive is what was won and the wall, and each device keeps the rest to itself', () => {
   const here = device({ at: 7, last: 7, got: { 1: 7 }, up: { 7: 'w46n0' }, sound: false, guest: '5.5|2,16.2|||t4720|', free: '5.5|2,16.2|||m8300|' }), file = JSON.parse(sync(here, ''));
-  assert.ok(isFile(file)); for (const k of ['up', 'at', 'last', 'sound', 'guest']) assert.ok(!(k in file), k);
+  assert.ok(isFile(file)); for (const k of ['up', 'at', 'last', 'sound', 'guest', 'tune']) assert.ok(!(k in file), k);
   assert.deepEqual([file.got, file.free, file.freeAt > 0, file.set, file.version], [{ 1: 7 }, here.save.free, true, SET, 1]);
   const there = device({ at: 'day', up: { 3: 'w46n0' }, got: { 2: 7 } }); sync(there, JSON.stringify(file));
   assert.deepEqual([there.save.at, there.save.last, there.save.up, there.save.sound, there.save.guest, there.save.got, there.save.free], ['day', undefined, { 3: 'w46n0' }, true, '', { 1: 7, 2: 7 }, here.save.free]);
@@ -238,21 +240,49 @@ test('the wall in Free hang: the one changed last stays, and one that makes way 
   // Joining: here, in Drive, what's left, and what was put aside and whose it was.
   for (const [here, there, left, wall_, whose] of [
     [[A, 5], [B, 9], B, A, 'here'], [[A, 9], [B, 5], A, B, 'there'], [[A, 0], [B, 0], B, A, 'here'], [[A, 0], [B, 5], B, A, 'here'], [[A, 5], [B, 0], A, B, 'there'], [[A, 5], [A, 9], A],
-    [['', 0], [B, 1], B], [[A, 5], ['', 0], A], [[bare, 9], [B, 5], B], [[A, 5], [bare, 9], A], [[bare, 9], ['', 0], bare], [['rubbish', 99], [B, 5], B], [[A, 5], ['rubbish', 99], A],
+    [['', 0], [B, 1], B], [[A, 5], ['', 0], A], [[bare, 9], [B, 5], B], [[A, 5], [bare, 9], A], [['rubbish', 99], [B, 5], B], [[A, 5], ['rubbish', 99], A],
   ]) {
     const d = wall(...here), other = wall(...there), drive = sync(d, sync(other, '')), what = JSON.stringify([here, there]);
     assert.equal(d.save.free, left, what); assert.equal(JSON.parse(drive).free, left, what); assert.deepEqual(d.aside, wall_ ? { wall: wall_, whose } : null, what);
-    assert.equal(JSON.parse(drive).freeAt, d.save.freeAt); sync(other, drive); assert.equal(other.save.free, left, `${what}: and on the other one`);
+    assert.ok(JSON.parse(drive).freeAt <= d.save.freeAt, `${what}: and the time it was hung at, not when this device had none`); sync(other, drive); assert.equal(other.save.free, left, `${what}: and on the other one`);
   }
   // From then on: changed on one, then on both, then emptied.
-  const a = wall(A, 5), b = wall('', 0), change = (d, free) => { d.save.freeAt = changedAt(d.save); d.save.free = free; }; let drive = sync(a, ''); drive = sync(b, drive);
+  const a = wall(A, 5), b = wall('', 0), change = (d, free) => hangOwn(d.save, free); let drive = sync(a, ''); drive = sync(b, drive);
   change(a, C); drive = sync(a, drive); assert.equal(a.aside, null); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [C, { wall: A, whose: '' }], 'an older state of the same one');
   change(a, B); change(b, A); b.save.freeAt += 5; drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A, { wall: B, whose: 'there' }]); drive = sync(a, drive); assert.equal(a.save.free, A); assert.equal(a.aside.wall, B);
-  change(a, bare); drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside.wall], [bare, A], 'one that’s cleared is clear everywhere');
+  // One that's cleared is cleared on that device. It's there on the other and in the file, and it doesn't come back by itself.
+  change(a, bare); for (const d of [a, b, a, b, a]) { drive = sync(d, drive); assert.deepEqual([a.save.free, b.save.free, JSON.parse(drive).free, d.aside], [bare, A, A, null]); }
+  // Whatever is hung on either after that goes to both, and one that this device has never had isn't kept away by an empty wall.
+  change(b, C); drive = sync(b, drive); drive = sync(a, drive); assert.deepEqual([a.save.free, a.aside], [C, null]); change(a, bare); drive = sync(a, drive); change(a, A); drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A, { wall: C, whose: '' }]);
+  change(a, bare); a.save.freeAt += 1e6; drive = sync(a, drive); change(b, B); drive = sync(b, drive); drive = sync(a, drive); assert.equal(a.save.free, B, 'though its clock says it was cleared later');
+  // An old wall that takes the place of an empty one isn't any newer for that: what was hung on a third device meanwhile, and gets to Drive last, stays.
+  { const x = wall(A, 5), y = wall(bare, 9), z = wall(B, 7); let d = sync(x, ''); d = sync(y, d); assert.equal(y.save.free, A); d = sync(y, d); d = sync(z, d); for (const one of [x, y, z]) { d = sync(one, d); assert.equal(one.save.free, B); } }
   // A clock that's behind doesn't lose a change made after the other device's.
-  b.save.freeAt = Date.now() + 1e7; drive = sync(b, drive); sync(a, drive); change(a, C); drive = sync(a, drive); sync(b, drive); assert.equal(b.save.free, C);
+  change(b, A); b.save.freeAt = Date.now() + 1e7; drive = sync(b, drive); sync(a, drive); change(a, C); drive = sync(a, drive); sync(b, drive); assert.equal(b.save.free, C);
   // One changed while the sync was under way stays, and goes the next time.
   const { file } = together(a.save, [{ ...JSON.parse(drive), free: B, freeAt: a.save.freeAt + 9 }], { first: false, seen: C }), at = a.save.freeAt; change(a, A); assert.equal(takeIn(a.save, file, at), false); assert.equal(a.save.free, A);
+});
+test('going through the built-in tunes changes nobody’s wall, here or on another device', () => {
+  const A = '3.5|9,16.2|||w35d00|', B = '5.5|2,16.2|||t4720||0.9', [one, two, three] = TUNES.map(t => t[1]), bare = wall => pack({ ...unpack(wall), sol: [] });
+  const go = (d, ...walls) => { for (const w of walls) hangOwn(d.save, w); }, own = d => [d.save.free, d.save.freeAt, d.save.tune];
+  // Somebody with nothing of their own: none of it counts as a change, not even clearing one away. It's there again the next time.
+  const phone = device(); go(phone, one, two); assert.deepEqual([...own(phone), upIn(phone.save)], ['', 0, two, two]); assert.equal(sharedText(phone.save), sharedText(read(null)), 'nothing to send'); assert.equal(upIn(read(JSON.stringify(phone.save))), two);
+  go(phone, bare(two)); assert.deepEqual(own(phone), [bare(two), 0, '']); assert.equal(sharedText(phone.save), sharedText(read(null))); go(phone, three);
+  // Their wall from the other device comes, whenever it was hung, and it's what's up. The device it was hung on never notices.
+  const laptop = device({ free: A, freeAt: 5 }); let drive = sync(phone, ''); drive = sync(laptop, drive); drive = sync(phone, drive); assert.deepEqual([own(phone)[0], phone.save.tune, upIn(phone.save), phone.aside], [A, '', A, null]);
+  // Cleared there to hear the tunes: the laptop's stays, in the file too, through any number of tunes, syncs and visits.
+  const at = laptop.save.freeAt; go(phone, bare(A)); for (const w of [one, two, three, bare(three), one]) { go(phone, w); phone.save = read(JSON.stringify(phone.save)); drive = sync(phone, drive); drive = sync(laptop, drive); drive = sync(phone, drive); assert.deepEqual([upIn(phone.save), laptop.save.free, laptop.save.freeAt, laptop.aside, JSON.parse(drive).free], [w, A, at, null, A]); }
+  // The first thing that's done to one makes it theirs, and then it goes to both like any wall. Undone, it's a tune again, and the laptop keeps what it got.
+  const mine = pack({ ...unpack(one), sol: unpack(one).sol.slice(1) }); go(phone, mine); assert.deepEqual([phone.save.free, phone.save.tune], [mine, '']); assert.ok(phone.save.freeAt > at); drive = sync(phone, drive); drive = sync(laptop, drive); assert.deepEqual([laptop.save.free, laptop.aside.wall], [mine, A]);
+  go(phone, one); assert.deepEqual([phone.save.free, phone.save.tune], [bare(mine), one]); for (const d of [phone, laptop, phone]) drive = sync(d, drive); assert.deepEqual([upIn(phone.save), laptop.save.free], [one, mine]);
+  // A change on the laptop comes to the phone, whatever is up there.
+  go(laptop, B); drive = sync(laptop, drive); drive = sync(phone, drive); assert.deepEqual([upIn(phone.save), phone.save.tune], [B, '']);
+  // Two copies in one browser: the tune is as it was last left, and gives way to a wall of theirs.
+  const page = x => read(JSON.stringify({ set: SET, ...x })), into = (a, b, mine) => { fold(a, JSON.stringify({ set: SET, ...b }), mine); return [upIn(a), a.tune]; };
+  assert.deepEqual(into(page({ tune: one }), { free: '', tune: two }), [two, two]); assert.deepEqual(into(page({ tune: one }), { free: '', tune: two }, new Map([['free', true]])), [one, one]); assert.deepEqual(into(page({ tune: one }), { free: A, freeAt: 5, tune: '' }, new Map([['free', true]])), [A, '']);
+  assert.deepEqual(into(page({ tune: one }), { free: '' }), [one, one], 'an older release, or the second copy, says nothing about it'); assert.deepEqual(into(page({ free: A, freeAt: 5 }), { free: '', tune: two }), [A, '']);
+  // The first release kept the wall Free hang opens with as if it were theirs. Something that isn't one of these is nothing.
+  const old = read(JSON.stringify({ free: one, got: { 1: 7 } })); assert.deepEqual([old.free, old.tune, upIn(old)], ['', one, one]); for (const bad of ['x', 3, null, A]) assert.equal(page({ tune: bad }).tune, ''); assert.equal(page({ free: A, tune: one }).tune, '');
 });
 test('two copies in one browser: the wall that was changed last stays, and the first release’s, with no time on it, doesn’t count', () => {
   const page = x => read(JSON.stringify({ set: SET, ...x })), into = (a, b, mine) => { fold(a, JSON.stringify({ set: SET, ...b }), mine); return [a.free, a.freeAt]; };
@@ -334,6 +364,18 @@ test('balls dropped close together don’t stand on each other', () => {
     }
     assert.ok(most <= 8, `${most} balls at once, one every ${beat} s`);
   }
+});
+test('the built-in tunes keep time for ten minutes, and every ball ends up in the can', () => {
+  // Nobody hears this. It says that a tune is in time, not that it's a good one.
+  assert.equal(TUNES[0][1], '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|', 'the one Free hang has always opened with'); assert.equal(TUNES.length, 5);
+  for (const [i, [name, wall, beat]] of TUNES.entries()) {
+    const b = unpack(wall), { heard, ends, dropped, most, touched } = listen(wall, 600), { rms, worst } = offBeat(heard, beat), says = `${name}: ${JSON.stringify({ ends, dropped, most, touched, rms, worst })}`;
+    assert.equal(pack(b), wall, name + ': packed as the game packs it, or it would never be known for one of these'); assert.equal(tuneOf(wall), i); b.sol.forEach((t, j) => assert.equal(misfit(t, b.sol.slice(0, j), b.can), '', name));
+    assert.ok(Math.abs(b.beat / beat - Math.round(b.beat / beat)) < 1e-9, `${name}: a ball on the beat`); assert.ok(ends.can >= dropped - most && !ends.bench && !ends.stuck && !touched && most <= 6, says);
+    assert.ok(i ? rms < 0.012 && worst < 0.03 : rms < 0.025 && worst < 0.06, says); // over all ten minutes at once, so there's no drifting either
+  }
+  // Told apart by the ear, and by the eye: no two have the same time between balls and the same kinds of tool.
+  const kinds = wall => [unpack(wall).beat, ...new Set(unpack(wall).sol.map(t => t.k))].sort().join(); for (const what of [t => t[0], t => pattern(t[1], t[2]), t => kinds(t[1])]) assert.equal(new Set(TUNES.map(what)).size, TUNES.length, TUNES.map(what).join(' / '));
 });
 test('nothing about the physics has moved since the boards were made', () => {
   // The exact resting place of every answer. If this changes, the boards need making again (see the README).

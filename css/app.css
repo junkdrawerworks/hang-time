@@ -68,8 +68,8 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #grip button::after, #loose button::after, #onward::after, #tellday button::after { inset: -3px; }
 #tellday:has(.copy), #tellday .copy { flex: 1; width: 100%; } #strip:has(#tellday .copy) #say { display: none; } /* what has to be copied by hand takes the words' place */
 #grip svg { width: 22px; height: 22px; }
-#grip button:disabled { opacity: .4; }
-#loose button { padding: 0 10px; }
+#grip button:disabled, #loose button:disabled { opacity: .4; cursor: default; }
+#loose button { padding: 0 10px; } #tune { width: min-content; text-align: center; } #loose #tune { white-space: normal; font-size: 14px; line-height: 14px; } /* two lines, to be no wider than Share */
 #first { flex: 1; margin: 0; font-size: 13px; line-height: 15px; text-wrap: balance; }
 #strip .drip[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
 .beat { position: relative; flex: 0 1 110px; min-width: 50px; display: grid; justify-items: center; }

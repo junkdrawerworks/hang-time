@@ -23,6 +23,7 @@
 - **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time. Let the tool go over it and it hangs that way, swing and all.
 - **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday. The last seven days hang under it in the list, for whoever missed one. Played late, the washers count, but the day isn't one of your days running and can't be shared.
 - **Free hang** has every tool and as many as you like. The five wrenches are tuned, and each says its note when you hang it, so with a ball dropping every second or so, the board plays a tune. The slider sets the time between balls, and a finger can go on past its ends. While balls keep dropping the phone stays awake, for ten minutes after the last touch. Share sends your wall as a link, in the time you set. One that somebody sends you has a place of its own beside yours.
+- **Five tunes come with it**, a slow one, one with a tape measure for a drum, a waltz and a busy one among them. Next tune goes round them while the one that's up is just as it came. Move a wrench and it's yours.
 - On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down. [ and ] (or N) go from one tool to the next, and in Free hang to the tin and the can too, which the arrows slide. Esc puts back whatever you're dragging, H paints an outline and M is the sound. Ctrl+Z (or Cmd+Z) undoes, and with Shift it does it again.
 - No account and no server. Your boards and washers stay in your browser, unless you save them to your Google Drive. It works offline and installs to a phone's home screen.
 
@@ -31,8 +32,8 @@
 At hang-time.junkdrawer.works, the line at the foot of the list of boards turns it on. Then your washers are on every phone and computer where you do that. It's all in one file, `Hang Time.json`, in a folder called Hang Time in your own Google Drive.
 
 - **What goes there:** which boards are done and with which washers, your days, how many drops the first win took, the most tools you've had to spare, drops, outlines shown, which tools you've been introduced to, and your own wall in Free hang with its speed.
-- **What stays on each device:** the sound, which board is open, what's half hung on a board, a wall somebody sent you, and whether this device saves to Drive.
-- **Nothing is ever taken away by it.** Where two devices differ, each board keeps the run with more washers, and so on for the rest. The wall in Free hang is the one you changed last. If that takes the place of one you'd hung on this device, Undo in Free hang brings yours back.
+- **What stays on each device:** the sound, which board is open, what's half hung on a board, which of the built-in tunes is up, a wall somebody sent you, and whether this device saves to Drive.
+- **Nothing is ever taken away by it.** Where two devices differ, each board keeps the run with more washers, and so on for the rest. The wall in Free hang is the one you changed last. If that takes the place of one you'd hung on this device, Undo in Free hang brings yours back. One that you clear is cleared on that device only, so you can listen to the built-in tunes on your phone and still have your wall on the computer.
 - Google's sign-in lasts an hour. After that the list says so, and one tap signs in again. The game never waits for it, and never asks.
 - **Stop saving here**, in the same place, stops it on that device only. What's in Drive stays, and so does what's on the device. It's also how to change to another Google account: turn it on again and Google asks which one.
 - It asks Google only for `drive.file`, which lets it see the files it made and nothing else. It reads your account's email address, to show where it's saving and to sign you in to the same account the next time. It doesn't read your name.
@@ -80,10 +81,10 @@ The boards only work if the ball does the same thing on every phone, so `js/sim.
 - `js/app.js`: dragging, dropping, the drawer, the list of boards.
 - `js/save.js`: what's kept between visits, how a save from an older release is read, how two copies of the game that are open at once share it, and how a save and the file in Google Drive are put together.
 - `js/sync.js`: saving to Google Drive, with the sign-in every junkdrawer.works project shares.
-- `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string.
+- `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string. `js/tunes.js`: the tunes Free hang comes with.
 - `js/edge-guard.js`: keeps a drag near the side of a phone's screen from counting as Back.
 - `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above. `tools/answer.mjs` plays an answer and says what its tools do: the order the ball meets them in, which is the order the outlines come in, whether some would do without the rest, and whether a pipe is gone through.
-- `tools/tune.mjs`: finds a set of wrenches that ring in time, for Free hang to open with.
+- `tools/tune.mjs`: finds walls that play in time, for Free hang to have ready, and says how close to the beat the ones in `js/tunes.js` are. Nobody can hear them that way: it only measures.
 - `test/`: the unit tests, the browser test, and `drive.mjs`, which saves to Google Drive from two devices through `fake-google.mjs`, a stand-in for Google. `physics.txt` is a fingerprint of where every answer ends up. If the physics changes, the boards need making again.
 - `fonts/`: Dela Gothic One and Barlow (SIL Open Font License), served from here so nothing loads from elsewhere.
 - `sw.js`: keeps a copy for using offline, and opens from it when the connection isn't answering. `FILES` in it is a fingerprint of the files it keeps: change one and `npm test` says what to set it to, so a release never leaves the copy half old.

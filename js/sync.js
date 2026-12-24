@@ -28,9 +28,10 @@ function hash(s) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36) + '.' + s.length.toString(36);
 }
 
-// on, and whose Drive. last: when it last went well. fileId, and wall, the wall both sides had then. sent: the fingerprint
-// of what was here then. choose: it was stopped here, so the next time Google asks which account it's to be.
-const fresh = () => ({ on: false, email: '', last: 0, fileId: '', wall: '', sent: '', choose: false });
+// on, and whose Drive. last: when it last went well. fileId, and wall, the wall in it then, and wallAt, the time on the one
+// here. sent: the fingerprint of what was here then. choose: it was stopped here, so the next time Google asks which account
+// it's to be.
+const fresh = () => ({ on: false, email: '', last: 0, fileId: '', wall: '', wallAt: 0, sent: '', choose: false });
 let st = { ...fresh(), ...(get(KS) ?? {}) }, tok = get(KT);
 let status = 'off', note = '';  // 'off', 'ok', 'busy', 'tap' (Google wants a tap to sign in again), 'wait' (it goes on by itself later) or 'error'
 let busy = null, again = false, client = null, loading = false, timer = 0, due = 0, tried = 0;
@@ -96,21 +97,23 @@ async function run(g) {
   if (g !== gen) return;
   let [file] = found;
   const save = game.save(), at = save.freeAt, had = sharedText(save);
-  const both = together(save, docs, { first: !file || file.id !== st.fileId, seen: st.wall }), text = asText(both.file);
-  if (!file) file = await make(text);
+  const both = together(save, docs, { first: !file || file.id !== st.fileId, seen: st.wall, at: st.wallAt }), text = asText(both.file);
+  // Its wall is in the file from the moment that's written, whatever happens after: if it's cleared here, it's not to come back.
+  const known = () => { if (!both.theirs && g === gen) { Object.assign(st, { fileId: file.id, wall: both.file.free ?? '', wallAt: at }); keepState(); } };
+  if (!file) { file = await make(text); known(); }
   else if (extra.length || asText(docs[0]) !== text) {
     // Another device may have written since this was read. Drive can't be told to refuse that, so look before and after:
     // either way, it's read again and put together again.
     if (await version(file.id) !== String(file.version)) throw AGAIN;
-    const wrote = await api('PATCH', `upload/drive/v3/files/${file.id}?uploadType=media&fields=id,version`, text, 'application/json');
+    const wrote = await api('PATCH', `upload/drive/v3/files/${file.id}?uploadType=media&fields=id,version`, text, 'application/json'); known();
     if (await version(file.id) !== String(wrote.version)) throw AGAIN;
     for (const id of extra) await api('PATCH', `drive/v3/files/${id}`, JSON.stringify({ trashed: true }), 'application/json'); // only once what was in it is in the first
   }
   while (game.busy()) await wait(200); // something's in the hand
   if (g !== gen) return;
   const now = sharedText(game.save()); // what has been played since goes next time
-  game.take(both.file, at, both.aside);
-  Object.assign(st, { fileId: file.id, last: Date.now(), wall: both.file.free ?? '', sent: now === had ? hash(sharedText(save)) : '' });
+  game.take(both.file, both.theirs ? at : -1, both.aside);
+  Object.assign(st, { fileId: file.id, last: Date.now(), wall: both.file.free ?? '', wallAt: save.freeAt, sent: now === had ? hash(sharedText(save)) : '' });
   keepState();
 }
 // Drive asks for a wait when it's busy, longer each time (its guide, "Resolve errors": 429, 403 with a rate limit in it,

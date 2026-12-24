@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { SET } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
 import { unpack } from '../js/code.js';
+import { TUNES } from '../js/tunes.js';
 import { RING } from '../js/sim.js';
 
 const require = createRequire(import.meta.url);
@@ -520,7 +521,8 @@ await page.tap('#drip');
   const ends = () => p.evaluate(() => [hangTime.state.board.drop, hangTime.state.board.can.x].join());
   const first = await ends(); await pull(3.5, -0.8, 6.5); await pull(9, 15.6, 10.5); const then = await ends(); assert.notEqual(first.split(',')[0], then.split(',')[0]); assert.notEqual(first.split(',')[1], then.split(',')[1]);
   await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); assert.equal(await ends(), first);
-  // A long session: the list stops at two hundred, and the save is no bigger for it.
+  // A long session on a wall of their own: the list stops at two hundred, and the save is no bigger for it.
+  await p.evaluate(() => hangTime.hang(hangTime.state.up.slice(1)));
   const size = () => p.evaluate(k => localStorage.getItem(k).length, KEY), before = await size();
   for (let round = 0; round < 3; round++) {
     await p.evaluate(() => { for (let i = 0; i < 250; i++) hangTime.hang(hangTime.state.up.map((t, j) => (j ? t : { ...t, r: (t.r + 1) % 24 }))); });
@@ -531,21 +533,36 @@ await page.tap('#drip');
   await p.context().close();
 }
 
-// With nothing hanging in Free hang, Clear hangs the wall it starts with, which used to be gone for good once it had been
-// cleared. An empty wall is left empty until then, and there's nothing to share.
+// With nothing hanging in Free hang there's a button for the wall it starts with, and it goes on to the next built-in tune, round
+// and round, while one of those is up as it came. A wall of their own has Share there instead. An empty wall is left empty.
 {
-  const p = await visit({ at: 'free', free: '5.5|10,16.2|||t4720,w65404||0.9', met: { free: 1 } }, { permissions: ['clipboard-read', 'clipboard-write'] }), kept = async () => { const s = await keptIn(p); return s[s.at]; }, own = '5.5|10,16.2|||t4720,w65404||0.9', empty = '5.5|10,16.2|||||0.9', first = '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|';
-  const button = () => p.evaluate(() => { const b = document.getElementById('clear'), s = document.getElementById('share'); return [b.textContent, b.getAttribute('aria-label') ?? '', s && s.offsetWidth ? 'Share' : ''].join(' | '); }), clear = 'Clear |  | Share', again = 'First wall | First wall, the one Free hang starts with | ';
-  const hold = yes => p.evaluate(yes => { const t = performance.now(); if (yes) performance.now = () => t; else delete performance.now; }, yes), matches = () => p.evaluate(() => hangTime.state.world.tools.length === hangTime.state.up.length && hangTime.state.world.tools.every((t, i) => t === hangTime.state.up[i]));
-  assert.equal(await button(), clear); await hold(true); await p.tap('#clear'); await p.tap('#clear'); await hold(false); assert.deepEqual([await kept(), await button()], [empty, again], 'two taps clear it');
-  await p.reload(); await p.waitForFunction(() => window.hangTime); assert.deepEqual([await kept(), await button()], [empty, again], 'and it stays empty');
-  await p.tap('#clear'); assert.deepEqual([await kept(), await button(), await p.evaluate(() => [hangTime.state.steps.join(), document.getElementById('secs').textContent].join())], [first, clear, '1,0,1.6 s']); await p.tap('#undo'); assert.deepEqual([await kept(), await button()], [empty, again], 'one step back');
-  // By the keys, with balls falling: the focus stays on the button, and the balls meet what's there.
-  await p.tap('#drip'); await p.focus('#clear'); await p.keyboard.press('Enter'); assert.deepEqual([await kept(), await matches()], [first, true]); await p.keyboard.press('Enter'); assert.deepEqual([await kept(), await matches()], ['3.5|9,16.2||||', true]); await p.keyboard.press('Enter'); assert.deepEqual([await kept(), await matches(), await p.evaluate(() => document.activeElement.id)], [first, true, 'clear']);
-  // One that was sent, emptied, says and does the same, in its own place. What goes with a link says to listen.
+  const own = '5.5|10,16.2|||t4720,w65404||0.9', empty = '5.5|10,16.2|||||0.9', [first, second] = TUNES.map(t => t[1]), kept = async () => { const s = await keptIn(p); return s.at === 'free' ? [s.free, s.tune].join('+') : s.guest; };
+  const p = await visit({ at: 'free', free: own, freeAt: 5, met: { free: 1 } }, { permissions: ['clipboard-read', 'clipboard-write'] });
+  const button = () => p.evaluate(() => { const t = document.getElementById('tune'), s = [...document.querySelectorAll('#loose > *')].filter(e => e.offsetWidth).map(e => e.id || e.className); return [s.join(), t.offsetWidth ? t.innerText.replace(/\s+/, ' ') : '', t.offsetWidth ? t.getAttribute('aria-label') : '', document.getElementById('clear').disabled ? 'nothing to clear' : ''].join(' | '); });
+  const mine = 'drip,beat,share,clear |  |  | ', bare = 'drip,beat,tune,clear | First wall | First wall, the one Free hang starts with | nothing to clear', on = n => `drip,beat,tune,clear | Next tune | Next tune: ${TUNES[(n + 1) % TUNES.length][0]} | `, matches = () => p.evaluate(() => hangTime.state.world.tools.length === hangTime.state.up.length && hangTime.state.world.tools.every((t, i) => t === hangTime.state.up[i]));
+  assert.equal(await button(), mine); await p.tap('#clear'); await p.tap('#clear', { force: true }); assert.deepEqual([await kept(), await button()], [empty + '+', bare], 'two taps clear it');
+  await p.reload(); await p.waitForFunction(() => window.hangTime); assert.deepEqual([await kept(), await button()], [empty + '+', bare], 'and it stays empty'); const { freeAt } = await keptIn(p); assert.ok(freeAt > 5);
+  // Each of them comes with its own tin, can and time. Their own wall is as it was, empty, with the time it was cleared at.
+  for (let n = 0; n <= TUNES.length; n++) {
+    await p.tap('#tune'); const code = TUNES[n % TUNES.length][1], { drop, can, beat, sol } = unpack(code); assert.deepEqual([await kept(), (await keptIn(p)).freeAt, await button()], [`${empty}+${code}`, freeAt, on(n % TUNES.length)]);
+    assert.deepEqual(await p.evaluate(() => { const { board, up, steps } = hangTime.state; return [board.drop, board.can.x, +document.getElementById('beat').value, document.getElementById('secs').textContent, up.length, steps[0]]; }), [drop, can.x, beat, beat.toFixed(1) + ' s', sol.length, n + 1]); assert.match(await p.locator('#status').textContent(), new RegExp(`^${TUNES[n % TUNES.length][0]}\\. \\d+ tools up\\.`));
+  }
+  await p.reload(); await p.waitForFunction(() => window.hangTime); assert.deepEqual([await p.evaluate(() => hangTime.state.up.length), await button()], [unpack(first).sol.length, on(0)], 'it’s up again the next time'); await p.tap('#tune'); assert.equal(await button(), on(1)); await p.tap('#undo'); assert.deepEqual([await kept(), await button()], [`${empty}+${first}`, on(0)], 'one step back');
+  // Whatever is done to one makes it theirs: a tool, the speed, the tin. Undone, it's the tune again, and what they had made isn't kept as if it were up.
+  for (const change of [() => p.tap('#drawer button').then(() => p.keyboard.press('Escape')), () => p.locator('#beat').fill('0.7'), async () => { const f = await finger(p); await f.drag(await f.at(unpack(first).drop, -0.8), await f.at(6, -0.8)); }]) {
+    await change(); const s = await keptIn(p); assert.deepEqual([s.tune, unpack(s.free).sol.length >= unpack(first).sol.length, s.freeAt > freeAt, await button()], ['', true, true, mine]);
+    await p.tap('#undo'); const t = await keptIn(p); assert.deepEqual([t.tune, unpack(t.free).sol.length, await button()], [first, 0, on(0)]);
+  }
+  // By the keys, with balls falling: the focus stays there, what's in the air fades without a sound, and a new ball starts the next one.
+  await p.tap('#clear'); await p.tap('#drip'); await p.focus('#tune'); await p.keyboard.press('Enter'); assert.deepEqual([(await keptIn(p)).tune, await matches()], [first, true]); await p.waitForFunction(() => hangTime.state.balls.length > 0); await p.waitForTimeout(300);
+  assert.deepEqual(await p.evaluate(() => { const was = hangTime.state.balls.map(b => b); document.getElementById('tune').click(); return [was.length > 0, was.every(b => b.state !== 'fall'), hangTime.state.balls.length >= was.length, document.activeElement.id, document.getElementById('drip').getAttribute('aria-pressed')]; }), [true, true, true, 'tune', 'true']); assert.equal(await matches(), true); await p.waitForFunction(() => hangTime.state.balls.length > 0 && hangTime.state.balls.every(b => b.state !== 'out')); assert.equal((await keptIn(p)).tune, second);
+  await p.focus('#clear'); await p.keyboard.press('Enter'); assert.deepEqual([await p.evaluate(() => document.activeElement.id), await button()], ['tune', bare]); await p.keyboard.press('Control+z'); assert.equal(await button(), on(1)); for (let i = 0; i < 2; i++) await p.keyboard.press('Control+z'); await p.tap('#drip');
+  // It never takes down what somebody has hung, not even in another tab a moment ago.
+  await p.evaluate(([k, wall]) => { const s = JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify({ ...s, free: wall, freeAt: Date.now() + 1000, tune: '' })); document.getElementById('tune').click(); }, [KEY, own]); assert.deepEqual([await kept(), await button(), await p.evaluate(() => hangTime.state.up.length)], [own + '+', mine, 2]);
+  // One that was sent, emptied, has them in its own place. What goes with a link says to listen.
   const copied = async () => { await p.evaluate(() => navigator.clipboard.writeText('')); await p.tap('#share'); await p.waitForFunction(() => document.getElementById('share').textContent === 'Copied'); return (await p.evaluate(() => navigator.clipboard.readText())).split('\n')[0]; };
   assert.equal(await copied(), 'A wall I hung in Hang Time. Press Keep dropping and listen:'); await follow(p, wallLink('5.5|2,16.2|||t4720|')); await p.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 9000 }); assert.equal(await copied(), 'A wall in Hang Time. Press Keep dropping and listen:');
-  await p.tap('#clear'); assert.equal(await button(), again); await breath(p); await p.tap('#clear'); assert.deepEqual([(await keptIn(p)).guest, (await keptIn(p)).free], [first, first]); await p.tap('#undo'); assert.equal((await keptIn(p)).guest, '5.5|2,16.2||||');
+  await p.tap('#clear'); assert.equal(await button(), bare); await p.tap('#tune'); assert.deepEqual([(await keptIn(p)).guest, (await keptIn(p)).free, (await keptIn(p)).tune], [first, own, '']); await p.tap('#undo'); assert.equal((await keptIn(p)).guest, '5.5|2,16.2||||');
   await p.context().close();
   const q = await visit(null, { url: base + wallLink('5.5|2,16.2|||t4720|') }); assert.equal((await inFree(q)).words, 'Somebody sent you this wall. Press Keep dropping to hear it.', 'somebody with no wall of their own'); await q.context().close();
 }
@@ -1280,10 +1297,11 @@ for (const [width, height] of [[375, 553], [320, 568], [844, 390], [740, 304]]) 
 
 // Free hang starts with one button and what to do. The rest comes once something has been touched, and it stays.
 {
-  const shown = p => p.evaluate(() => ['drip', 'first', 'beat', 'share', 'clear'].filter(id => document.getElementById(id).offsetWidth).join());
-  for (const touch of [p => p.tap('#drip'), async p => { const f = await finger(p); await f.drag(await f.at(3.5, -0.8), await f.at(6, -0.8)); }, p => p.tap('#drawer button').then(() => p.keyboard.press('Escape'))]) {
-    const p = await visit(); await p.evaluate(() => hangTime.openFree()); assert.equal(await shown(p), 'drip,first'); assert.equal(await p.locator('#first').innerText(), 'Every wrench is a note. Press Keep dropping, then move one.'); await touch(p); assert.equal(await shown(p), 'drip,beat,share,clear');
-    await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await shown(p), 'drip,beat,share,clear'); await p.context().close();
+  const shown = p => p.evaluate(() => ['drip', 'first', 'beat', 'tune', 'share', 'clear'].filter(id => document.getElementById(id).offsetWidth).join());
+  const tune = 'drip,beat,tune,clear', own = 'drip,beat,share,clear'; // one that's as it came, and one that has been changed
+  for (const [touch, then] of [[p => p.tap('#drip'), tune], [async p => { const f = await finger(p); await f.drag(await f.at(3.5, -0.8), await f.at(6, -0.8)); }, own], [p => p.tap('#drawer button').then(() => p.keyboard.press('Escape')), own]]) {
+    const p = await visit(); await p.evaluate(() => hangTime.openFree()); assert.equal(await shown(p), 'drip,first'); assert.equal(await p.locator('#first').innerText(), 'Every wrench is a note. Press Keep dropping, then move one.'); await touch(p); assert.equal(await shown(p), then);
+    await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await shown(p), then); await p.context().close();
   }
   const old = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00,w65404|' }); assert.equal(await shown(old), 'drip,beat,share,clear', 'somebody who has been here before'); await old.context().close();
   const sent = await visit(null, { url: base + wallLink('5.5|2,16.2|||t4720,m8300|') }); await sent.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 9000 }); assert.equal(await shown(sent), 'drip,first'); assert.equal(await sent.locator('#first').innerText(), 'Every wrench is a note. Press Keep dropping, then move something.', 'with no wrench up'); await sent.context().close();
@@ -1348,7 +1366,7 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
 
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
-  const p = await visit({ met: { free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
+  const p = await visit({ met: { free: 1 }, free: '5.5|2,16.2|||t4720|' }, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
   await p.evaluate(() => hangTime.openFree());
   await p.click('#share'); await p.waitForFunction(() => document.getElementById('share').textContent === 'Copied');
   await p.click('#share'); await p.waitForTimeout(2000);
@@ -1358,14 +1376,14 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
   await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }); await p.click('#share'); assert.match(await p.locator('.copy').inputValue(), /#w=/);
   await p.keyboard.press(']'); await p.keyboard.press('Escape'); await p.evaluate(() => hangTime.openBoard(1)); assert.deepEqual(await p.evaluate(() => [hangTime.state.id, document.getElementById('where').textContent]), ['1', 'Board 1']);
   await p.evaluate(() => hangTime.openFree()); assert.equal(await p.locator('#share').innerText(), 'Share');
-  await p.click('#share'); await p.waitForSelector('.copy'); assert.equal(await p.evaluate(() => { hangTime.openBoard(1); hangTime.openFree(); return document.querySelector('#loose > :nth-child(4)').textContent; }), 'Share', 'before the page has been drawn again');
+  await p.click('#share'); await p.waitForSelector('.copy'); assert.equal(await p.evaluate(() => { hangTime.openBoard(1); hangTime.openFree(); return document.querySelector('#loose > :nth-child(5)').textContent; }), 'Share', 'before the page has been drawn again');
   await p.context().close();
 }
 
 // The box to copy a wall's link from by hand fits in the strip: the slider and Clear make room for it, Keep dropping stays
 // where it was, and one tap on that is enough to use it.
 for (const [width, height] of [[320, 568], [390, 844], [844, 390], [768, 1024], [1280, 800]]) {
-  const p = await visit({ at: 'free', met: { free: 1 } }, { viewport: { width, height }, before: () => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); Object.defineProperty(navigator, 'share', { value: undefined }); } });
+  const p = await visit({ at: 'free', free: '5.5|2,16.2|||t4720|', met: { free: 1 } }, { viewport: { width, height }, before: () => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); Object.defineProperty(navigator, 'share', { value: undefined }); } });
   const row = () => p.evaluate(() => [...document.querySelectorAll('#loose > *')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return { is: e.id || e.className, left: Math.round(r.left), right: Math.round(r.right) }; })), names = r => r.map(e => e.is).join(), before = await row(); assert.equal(names(before), 'drip,beat,share,clear');
   await p.tap('#share'); await p.waitForSelector('.copy'); const now = await row(); assert.equal(names(now), 'drip,copy'); assert.ok(now.every(e => e.left >= 0 && e.right <= width) && now[1].right - now[1].left >= 100 && Math.abs(now[0].left - before[0].left) <= 2, `${width} by ${height}: ${JSON.stringify([before, now])}`);
   assert.equal(await p.evaluate(() => { const s = document.getElementById('strip'); const b = document.activeElement; return [s.scrollWidth <= s.clientWidth, b.className, b.scrollLeft, b.selectionStart, b.value.length - b.selectionEnd].join(); }), 'true,copy,0,0,0', 'all of it, from the start'); await redrawn(p); assert.equal(await p.evaluate(() => document.activeElement.scrollLeft), 0);

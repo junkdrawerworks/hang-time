@@ -10,6 +10,8 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { SET } from '../js/boards.js';
+import { TUNES } from '../js/tunes.js';
+import { unpack } from '../js/code.js';
 import { fakeGoogle } from './fake-google.mjs';
 
 const require = createRequire(import.meta.url);
@@ -122,6 +124,19 @@ try {
   { const off = r => r.abort(), cut = () => P.context().route('https://www.googleapis.com/**', off), join = async () => { await P.context().unroute('https://www.googleapis.com/**', off); await P.evaluate(() => dispatchEvent(new Event('online'))); }, hang = list => P.evaluate(list => hangTime.hang(list), list);
     await sync(L); await cut(); await free(L, tool('funnel')); await until(() => /f57/.test(inDrive(g).free), 'the funnel'); await free(P); await hang(tool('tape')); await until(async () => await P.evaluate(() => document.querySelector('.cloud').dataset.is) === 'wait', 'no connection'); await join(); await until(() => /t57/.test(inDrive(g).free), 'the tape, which is later'); await until(async () => /f57.*there/.test(await P.evaluate(() => localStorage.getItem('hang-time.v1.aside'))), 'the funnel is put aside');
     await cut(); await hang(tool('gun', 4)); await sync(L); await free(L, tool('hammer', 3)); await until(() => /h37/.test(inDrive(g).free), 'the hammer'); await P.evaluate(() => hangTime.openBoard(1)); await join(); await until(async () => /h37/.test((await kept(P)).free), 'the hammer on the phone'); assert.equal(await free(P), 'This wall is from another device. Undo brings back the one that was here.'); await P.tap('#undo'); assert.equal(await up(P), 'gun'); await until(() => /g47/.test(inDrive(g).free), 'the gun, back again'); }
+
+  // Somebody who wants to hear the built-in tunes clears their wall first. It stays where it is in Drive and on the laptop, however
+  // many tunes they go through, and it doesn't come back to the phone by itself. Going through them asks Drive for nothing.
+  await sync(L); await free(L); assert.equal(await up(L), 'gun'); { const was = (await kept(L)).free, { version } = files(g)[0], tune = async () => (await kept(P)).tune, there = async () => { await sync(L); assert.deepEqual([files(g)[0].version, inDrive(g).free, (await kept(L)).free, await up(L), await L.isVisible('#tune')], [version, was, was, 'gun', false]); };
+    await free(P); await P.tap('#clear'); await sync(P); assert.deepEqual([await up(P), await P.isVisible('#tune')], ['', true]); await there(); const n = g.calls.length;
+    for (const [name, code] of [...TUNES, TUNES[0]]) { await P.tap('#tune'); assert.equal(await tune(), code, name); } await P.waitForTimeout(500); assert.equal(g.calls.length, n); await sync(P); await there(); await P.reload(); await when(P, () => window.hangTime); await sync(P); assert.equal(await tune(), TUNES[0][1]); assert.equal(await up(P), unpack(TUNES[0][1]).sol.map(t => t.k).join()); await there();
+    // One that's hung on the laptop now does come, even with a tune up. And the first thing that's done to a tune makes it theirs, on both, with the other one Undo away.
+    await free(L, tool('magnet')); await until(() => /m57/.test(inDrive(g).free), 'the magnet'); await sync(P); assert.deepEqual([await up(P), await tune(), await P.isVisible('#tune')], ['magnet', '', false]);
+    await P.tap('#clear'); await P.tap('#tune'); await P.locator('#beat').fill('1.1'); await until(() => inDrive(g).free.endsWith('|1.1'), 'a tune that’s theirs'); await sync(L); assert.equal((await kept(L)).free, (await kept(P)).free); await L.tap('#undo'); assert.equal(await up(L), 'magnet'); await until(() => /m57/.test(inDrive(g).free), 'the magnet again'); await sync(P); assert.equal(await up(P), 'magnet'); await free(P, tool('gun')); await until(() => /g57/.test(inDrive(g).free), 'the gun again'); await sync(L); }
+
+  // The connection goes just after a wall has got to Drive, and then it's cleared here. It's known for the one that was there, and stays away.
+  { let wrote = false; const cut = r => { const m = r.request().method(); if (m === 'PATCH') wrote = true; return wrote && m === 'GET' ? r.abort() : r.fallback(); }; await P.context().route('https://www.googleapis.com/**', cut); await free(P, tool('funnel', 4)); await until(async () => await how(P) === 'wait', 'cut off'); assert.match(inDrive(g).free, /f47/); assert.equal(await up(P), 'funnel'); await P.tap('#clear'); await P.context().unroute('https://www.googleapis.com/**', cut); await sync(P); assert.equal(await up(P), ''); assert.match(inDrive(g).free, /f47/);
+    await free(P, tool('gun')); await until(() => /g57/.test(inDrive(g).free), 'the gun once more'); await sync(L); }
 
   // ---- The hour is up ----
   // It says so in the list, and nowhere else. The game goes on, nothing is sent, and one tap signs in again with no choosing.

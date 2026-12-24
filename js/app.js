@@ -3,7 +3,8 @@ import { Painter, icon, VIEW, MIDDLE, PICKED } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
-import { KEY, COPY, bits, read, fold, damaged, wins, changedAt, takeIn, firstWin } from './save.js';
+import { TUNES, tuneOf } from './tunes.js';
+import { KEY, COPY, bits, read, fold, damaged, wins, hasTools, hangOwn, upIn, takeIn, firstWin } from './save.js';
 import { drive } from './sync.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
@@ -145,17 +146,19 @@ function hush() {
   stood = null;
 }
 // Free hang starts with one button and what to do with it. The rest comes once something there has been touched.
-const newHere = () => mode === 'free' && !save.met.free && !save.free;
+const newHere = () => mode === 'free' && !save.met.free && !upIn(save);
 function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1; keep(); strip(); } }
 function strip() {
   $('first').textContent = `Every wrench is a note. Press Keep dropping, then move ${up.some(t => t.k === 'wrench') ? 'one' : 'something'}.`;
-  // With nothing hanging there's nothing to clear or to share, and Clear hangs the first wall again instead.
-  const bare = !up.length, clear = $('clear'), copy = () => $('loose').querySelector('.copy');
-  if (bare) copy()?.dispatchEvent(new Event('blur'));
-  for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere() || (bare && e.id === 'share'); // whatever is there: a box to copy from can stand in for Share
-  if (copy()) clear.hidden = $('beat').parentElement.hidden = true; // they step aside, or there'd be no seeing that it's a link
-  clear.textContent = bare ? 'First wall' : 'Clear';
-  if (bare) clear.setAttribute('aria-label', 'First wall, the one Free hang starts with'); else clear.removeAttribute('aria-label');
+  // A wall of theirs can be shared. In that place there's a button to the built-in tunes when nothing's hanging, and on to the
+  // next one while one of those is up as it came. It's never there when it could take down something they've hung.
+  const at = tuneOf(was), bare = !up.length, own = !bare && at < 0, tune = $('tune'), share = $('share'), on = document.activeElement, copy = () => $('loose').querySelector('.copy');
+  if (!own) copy()?.dispatchEvent(new Event('blur'));
+  for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere() || (e === tune ? own : e.previousElementSibling === tune && !own); // whatever is there: a box to copy from can stand in for Share
+  if (copy()) $('clear').hidden = $('beat').parentElement.hidden = true; // they step aside, or there'd be no seeing that it's a link
+  $('clear').disabled = bare;
+  tune.textContent = bare ? 'First wall' : 'Next tune'; tune.title = bare ? 'The wall Free hang starts with' : `Next tune: ${TUNES[(at + 1) % TUNES.length][0]}`; tune.setAttribute('aria-label', bare ? 'First wall, the one Free hang starts with' : tune.title);
+  if ((on === tune || on === share) && on.hidden && !newHere()) (own ? share : tune).focus({ preventScroll: true }); // one stands in for the other, for the keys too
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
@@ -183,13 +186,13 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
   mode = 'free'; id = save.at = whose;
   board = { drop: 5.5, can: { x: 10, y: BENCH }, fixed: [], bag: [], sol: [], washers: [] };
   reset();
-  putUp([sent, save[whose]].find(c => c && unpack(c)) ?? FIRST_WALL);
+  putUp([sent, kept(whose)].find(c => c && unpack(c)) ?? TUNES[0][1]);
   if (sent) { save[whose] = was; mine.set(whose, true); }
   keep();
   $('where').textContent = whose === 'guest' ? 'Sent wall' : 'Free hang';
   say('');
   offerAside(); dress();
-  if (whose === 'guest') tell('Somebody sent you this wall. Press Keep dropping to hear it.' + (save.free ? ' Yours is still in Free hang.' : ''));
+  if (whose === 'guest') tell('Somebody sent you this wall. Press Keep dropping to hear it.' + (hasTools(save.free) ? ' Yours is still in Free hang.' : ''));
   layOut();
 }
 // What an address can ask for. #day=2026-12-24 comes after the text Share makes. Messages are read the next day, or in another
@@ -212,15 +215,13 @@ function fromLink() {
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* no history in here */ }
   return true;
 }
-// Seven wrenches that ring in time: a ball every 1.6 seconds plays a round.
-const FIRST_WALL = '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|'; // found by tools/tune.mjs
-
 function start(b) {
   board = b;
   reset();
   putUp(save.up[id] ?? '');
   dress();
 }
+const kept = whose => (whose === 'free' ? upIn(save) : save[whose]); // what's kept of that wall in Free hang
 // The wall as a short string: only the tools on a board, and in Free hang the tin, the can and the time it keeps too.
 const wall = () => mode === 'free' ? pack({ drop: board.drop, can: board.can, sol: up, beat: +$('beat').value }) : up.map(packTool).join();
 function putUp(code) { // hang what one of those says, as far as it fits
@@ -246,8 +247,9 @@ function remember() {
 }
 function step() { past.push(was); if (past.length > 200) past.shift(); ahead = []; }
 function store() {
-  if (id === 'free') { save.freeAt = changedAt(save); if (!aside?.whose) setAside(null); }
-  if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep();
+  if (id === 'free') { const at = save.freeAt; hangOwn(save, was); if (save.freeAt !== at && !aside?.whose) setAside(null); }
+  else if (mode === 'free') save[id] = was; else save.up[id] = was;
+  mine.set(id, true); keep();
 }
 // Everything that changes the wall goes through remember(), so this takes back any of it: hanging, moving, swinging,
 // taking down and Clear, and in Free hang the tin, the can and the time between balls too.
@@ -272,8 +274,8 @@ function catchUp() {
   showKept(); refill();
 }
 function showKept() { // the wall as it's kept now, if that isn't what's on the screen
-  const kept = mode === 'free' ? save[id] || was : save.up[id] ?? was;
-  if (kept !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(kept); if (falling()) refit(); }
+  const now = mode === 'free' ? kept(id) || was : save.up[id] ?? was;
+  if (now !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(now); if (falling()) refit(); }
   dress();
 }
 // Google Drive (js/sync.js) brings what has been won on another device, and the wall from Free hang if that was changed there
@@ -766,7 +768,7 @@ const falling = () => mode === 'free' && world;
 // The big button turns into another one under the thumb: Drop into Stop, Stop into the card, Next board into Drop. So a
 // tap that comes in the same breath as the last one was meant for what was there before, and does nothing. Keys say
 // what they mean, and have no detail.
-const last = { board: -1e9, drop: -1e9, end: -1e9, clear: -1e9 }; // when a board was opened with a tap, a ball dropped, a run ended, and the wall was cleared
+const last = { board: -1e9, drop: -1e9, end: -1e9 }; // when a board was opened with a tap, a ball dropped, and a run ended
 const mark = what => { last[what] = performance.now(); };
 const soon = (e, what, ms = 350) => e.detail > 0 && performance.now() - last[what] < ms;
 
@@ -991,11 +993,15 @@ $('beat').addEventListener('pointerdown', e => {
   drag = { beat: +$('beat').value, sx: e.clientX, id: e.pointerId };
   clearTimeout(reading); $('big').hidden = false; poke();
 });
-$('clear').addEventListener('click', e => {
-  if (up.length) { up = []; mark('clear'); moved(); announce('Cleared.'); return; }
-  if (soon(e, 'clear')) return;
-  step(); putUp(FIRST_WALL); store(); if (falling()) refit();
-  snd.thunk(); dress(); announce(`${plural(up.length, 'tool')} up.`);
+$('clear').addEventListener('click', e => { up = []; moved(); announce('Cleared.'); if (!e.detail) $('tune').focus({ preventScroll: true }); }); // there's nothing more to clear
+$('tune').addEventListener('click', () => {
+  catchUp(); // somebody may have hung something in another tab
+  const at = tuneOf(was); if (up.length && at < 0) return;
+  const [name, code] = TUNES[(at + 1) % TUNES.length];
+  step(); putUp(code); store();
+  // The balls in the air belong to the last one. They fade where they are, and the new one starts with a ball.
+  if (world) { for (const b of world.balls) if (b.state === 'fall') Object.assign(b, { state: 'out', end: world.t - 0.7 }); refit(); nextDrip = world.t; }
+  snd.thunk(); dress(); announce(`${name}. ${plural(up.length, 'tool')} up.`);
 });
 $('share').addEventListener('click', e => send(`A wall${id === 'guest' ? '' : ' I hung'} in Hang Time. Press Keep dropping and listen:`, SITE + '#w=' + encodeURIComponent(wall()), e.currentTarget));
 
