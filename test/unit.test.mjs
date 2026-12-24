@@ -248,12 +248,14 @@ test('the wall in Free hang: the one changed last stays, and one that makes way 
   }
   // From then on: changed on one, then on both, then emptied.
   const a = wall(A, 5), b = wall('', 0), change = (d, free) => hangOwn(d.save, free); let drive = sync(a, ''); drive = sync(b, drive);
-  change(a, C); drive = sync(a, drive); assert.equal(a.aside, null); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [C, { wall: A, whose: '' }], 'an older state of the same one');
+  const A2 = '3.5|9,16.2|||w35d00,w65404|'; change(a, A2); drive = sync(a, drive); assert.equal(a.aside, null); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A2, { wall: A, whose: '' }], 'an older state of the same one');
+  // Another wall altogether, though they both had this one: it's gone everywhere else, so it's said here that Undo brings it back.
+  change(a, C); drive = sync(a, drive); assert.equal(a.aside, null); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [C, { wall: A2, whose: 'here' }]);
   change(a, B); change(b, A); b.save.freeAt += 5; drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A, { wall: B, whose: 'there' }]); drive = sync(a, drive); assert.equal(a.save.free, A); assert.equal(a.aside.wall, B);
   // One that's cleared is cleared on that device. It's there on the other and in the file, and it doesn't come back by itself.
   change(a, bare); for (const d of [a, b, a, b, a]) { drive = sync(d, drive); assert.deepEqual([a.save.free, b.save.free, JSON.parse(drive).free, d.aside], [bare, A, A, null]); }
   // Whatever is hung on either after that goes to both, and one that this device has never had isn't kept away by an empty wall.
-  change(b, C); drive = sync(b, drive); drive = sync(a, drive); assert.deepEqual([a.save.free, a.aside], [C, null]); change(a, bare); drive = sync(a, drive); change(a, A); drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A, { wall: C, whose: '' }]);
+  change(b, C); drive = sync(b, drive); drive = sync(a, drive); assert.deepEqual([a.save.free, a.aside], [C, null]); change(a, bare); drive = sync(a, drive); change(a, A); drive = sync(a, drive); drive = sync(b, drive); assert.deepEqual([b.save.free, b.aside], [A, { wall: C, whose: 'here' }]);
   change(a, bare); a.save.freeAt += 1e6; drive = sync(a, drive); change(b, B); drive = sync(b, drive); drive = sync(a, drive); assert.equal(a.save.free, B, 'though its clock says it was cleared later');
   // Cleared here, and changed on the other device after that, though it ended up as it was: that's a change, so it comes.
   { const x = wall(A, 5), y = wall('', 0); let d = sync(x, ''); d = sync(y, d); change(y, bare); d = sync(y, d); assert.equal(y.save.free, bare); change(x, B); change(x, A); d = sync(x, d); d = sync(y, d); assert.equal(y.save.free, A); }
@@ -277,7 +279,7 @@ test('going through the built-in tunes changes nobody’s wall, here or on anoth
   // Cleared there to hear the tunes: the laptop's stays, in the file too, through any number of tunes, syncs and visits.
   const at = laptop.save.freeAt; go(phone, bare(A)); for (const w of [one, two, three, bare(three), one]) { go(phone, w); phone.save = read(JSON.stringify(phone.save)); drive = sync(phone, drive); drive = sync(laptop, drive); drive = sync(phone, drive); assert.deepEqual([upIn(phone.save), laptop.save.free, laptop.save.freeAt, laptop.aside, JSON.parse(drive).free], [w, A, at, null, A]); }
   // The first thing that's done to one makes it theirs, and then it goes to both like any wall. Undone, it's a tune again, and the laptop keeps what it got.
-  const mine = pack({ ...unpack(one), sol: unpack(one).sol.slice(1) }); go(phone, mine); assert.deepEqual([phone.save.free, phone.save.tune], [mine, '']); assert.ok(phone.save.freeAt > at); drive = sync(phone, drive); drive = sync(laptop, drive); assert.deepEqual([laptop.save.free, laptop.aside.wall], [mine, A]);
+  const mine = pack({ ...unpack(one), sol: unpack(one).sol.slice(1) }); go(phone, mine); assert.deepEqual([phone.save.free, phone.save.tune], [mine, '']); assert.ok(phone.save.freeAt > at); drive = sync(phone, drive); drive = sync(laptop, drive); assert.deepEqual([laptop.save.free, laptop.aside], [mine, { wall: A, whose: 'here' }], 'and the laptop says so');
   go(phone, one); assert.deepEqual([phone.save.free, phone.save.tune], [bare(mine), one]); for (const d of [phone, laptop, phone]) drive = sync(d, drive); assert.deepEqual([upIn(phone.save), laptop.save.free], [one, mine]);
   // A change on the laptop comes to the phone, whatever is up there.
   go(laptop, B); drive = sync(laptop, drive); drive = sync(phone, drive); assert.deepEqual([upIn(phone.save), phone.save.tune], [B, '']);

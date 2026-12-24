@@ -295,8 +295,8 @@ function offerAside() {
 }
 function fromDrive(file, at, other) {
   const done = () => (mode === 'board' ? isDone(id) : !!save.day[id]?.done), blank = unstarted() && !past.length, was = wins(save), before = done(), moved = takeIn(save, file, at);
-  // One that's waiting to be offered isn't pushed out by another: nobody has seen what came between. Only one from here, that
-  // never got to Drive, goes before one from another device, because that device still has its own.
+  // One that's waiting to be offered isn't pushed out by another: nobody has seen what came between. Only one from here,
+  // which may be nowhere else, goes before one from another device, because that device still has its own.
   if (other && (!aside || (other.whose === 'here' && aside.whose !== 'here')) && (moved || other.whose === 'there')) setAside(other);
   keep();
   if (wins(save) === was) { dress(); return; }

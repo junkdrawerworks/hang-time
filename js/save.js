@@ -22,7 +22,7 @@
 //
 // Something new in here needs a line in read(), which has to cope with anything, and a rule in fold().
 import { SET, REDONE } from './boards.js';
-import { pack, unpack } from './code.js';
+import { pack, unpack, packTool } from './code.js';
 import { tuneOf } from './tunes.js';
 
 export const KEY = 'hang-time.v1', COPY = KEY + '.won';
@@ -145,7 +145,10 @@ const wallOf = x => (hasTools(x.free) ? { free: x.free, freeAt: x.freeAt } : { f
 // was cleared away here. Its time in the file is always when it was changed and never when something was cleared, or an
 // older wall could push out a newer one that's still to come from a third device.
 // aside is a wall that had to make way without ever having been on both sides, with `whose` it was, 'here' or 'there', so
-// that it can be brought back. One that was only an older state of the same wall has no `whose`.
+// that it can be brought back. One that was only an older state of the same wall has no `whose`. With not one tool in common
+// it wasn't that: somebody cleared their wall on the phone and hung another, or listened to the built-in tunes there and
+// moved something, and what they had on the computer would be gone from everywhere without a word.
+const sameWall = (a, b) => { const on = unpack(a).sol.map(packTool); return unpack(b).sol.some(t => on.includes(packTool(t))); };
 export function together(save, files, { first = true, seen = '', at = -1 } = {}, set = SET, redone = REDONE) {
   const text = x => JSON.stringify(x), base = read(text(files[0] ?? shared(save)), set, redone);
   let aside = null, there = wallOf(base);
@@ -158,7 +161,7 @@ export function together(save, files, { first = true, seen = '', at = -1 } = {},
   const here = wallOf(save), same = !first && here.free === seen && save.freeAt === at;
   const theirs = !!there.free && (here.free ? same || there.freeAt >= here.freeAt : first || there.free !== seen || there.freeAt > save.freeAt);
   const goes = here.free && there.free && here.free !== there.free ? (theirs ? here : there).free : '', known = !first && goes === seen;
-  if (goes && theirs) aside = { wall: goes, whose: known ? '' : 'here' }; else if (goes && !known) aside = { wall: goes, whose: 'there' };
+  if (goes && theirs) aside = { wall: goes, whose: known && sameWall(goes, there.free) ? '' : 'here' }; else if (goes && !known) aside = { wall: goes, whose: 'there' };
   Object.assign(base, theirs || !here.free ? { ...there, freeAt: there.free ? Math.max(1, there.freeAt) : 0 } : { free: here.free, freeAt: Math.max(here.freeAt, there.freeAt + 1) }); if (aside?.wall === base.free) aside = null;
   return { file: { ...Object.assign({}, ...[...files].reverse()), app: APP, version: VERSION, ...shared(base) }, aside, theirs }; // with whatever a newer release keeps there
 }
