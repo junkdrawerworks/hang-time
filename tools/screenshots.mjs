@@ -29,7 +29,7 @@ const server = createServer(async (req, res) => {
 const base = `http://localhost:${server.address().port}/`;
 const browser = await pw.chromium.launch();
 await mkdir(join(root, 'docs'), { recursive: true });
-const BOARD = +(process.env.BOARD ?? 75), CARD = +(process.env.CARD ?? 79);
+const BOARD = +(process.env.BOARD ?? 53), CARD = +(process.env.CARD ?? 68);
 
 async function open(viewport, deviceScaleFactor, save = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor, hasTouch: true, serviceWorkers: 'block' });
