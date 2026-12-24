@@ -71,7 +71,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #grip button:disabled { opacity: .4; }
 #loose button { padding: 0 10px; }
 #first { flex: 1; margin: 0; font-size: 13px; line-height: 15px; text-wrap: balance; }
-#loose #drip[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
+#strip .drip[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
 .beat { flex: 0 1 110px; min-width: 50px; display: grid; justify-items: center; }
 #beat { width: 100%; accent-color: var(--yellow); direction: rtl; margin: -9px 0; height: 44px; }
 #secs { font-size: 13px; line-height: 12px; pointer-events: none; }
@@ -181,7 +181,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 }
 @media (min-width: 620px) and (min-aspect-ratio: 11/10) and (max-height: 520px), (min-width: 540px) and (max-height: 400px) { /* a phone on its side */
   header { padding: 6px 0 0; } #stage { padding: 6px 0; } #chest { gap: 4px; padding-bottom: 8px; } #strip { height: 46px; } #say { font-size: 15px; line-height: 20px; } #say.long { font-size: 13px; line-height: 15px; }
-  #loose { gap: 6px; } #first { font-size: 13px; line-height: 15px; } #loose button { height: 34px; padding: 0 8px; font-size: 14px; } #loose button::after { inset: -5px -3px; }
+  #grip, #loose { gap: 6px; } #first { font-size: 13px; line-height: 15px; } #grip button { padding: 0 8px; } #loose button { height: 34px; padding: 0 8px; font-size: 14px; } #loose button::after { inset: -5px -3px; }
   #drawer { grid-auto-rows: 78px; } #drop { flex-basis: 50px; font-size: 20px; } #result { top: 4px; padding: 12px; gap: 8px; } #result h2 { font-size: 19px; }
 }
 @media (max-height: 640px) and (max-aspect-ratio: 11/10) {
@@ -198,6 +198,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
   header { gap: 5px; } .tag { padding-left: 24px; padding-right: 9px; } .tag::before { left: 9px; }
   #got { gap: 2px; } .w { width: 17px; height: 17px; } .tools-right { gap: 4px; }
   .round::after { inset: -4px -2px; }
+  #grip { gap: 5px; } #grip button { padding: 0 8px; }
 }
 #app #sound::after { right: 0; } /* nothing sticks out of the header */
 @media (max-width: 379px) { .top.past h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .top.past .close { margin-left: auto; } } /* no room for all three */

@@ -68,7 +68,7 @@ let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, ac
 let loose = null;         // a ball that missed, bouncing itself out once the run is over
 let back = null;          // a tool that wouldn't go where it was let go, on its way back
 let jig = new Map(), canJig = 0, canV = 0, hop = 0, flying = [], rolled = 0, rolledOn = '';
-let dripping = false, nextDrip = 0, lastGot = 0;
+let dripping = false, nextDrip = 0, lastDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
 let was = '';             // the wall as it was last kept, packed
 let misses = 0;           // on this board since it was opened, or last done
@@ -214,7 +214,7 @@ function fitting(list, b, any) { // the ones that are in the drawer (any number 
 }
 function reset() {
   hush(); misses = 0; past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; loose = back = null; jig.clear(); flying = []; canJig = canV = hop = 0; clearTimeout(popping);
-  dripping = false; $('drip').setAttribute('aria-pressed', 'false');
+  rain(false);
   $('result').hidden = true;
   snd.quiet();
 }
@@ -331,6 +331,7 @@ function dress() { // everything outside the canvas
       if (b.dataset.do === 'back' || b.dataset.do === 'on') b.hidden = !spec.turn;
       if (b.dataset.do === 'flip') b.hidden = !spec.flip;
     }
+    $('rain').hidden = mode !== 'free';
   }
   $('undo').disabled = !past.length;
   $('fresh').hidden = Object.keys(save.got).length < 3 || !!save.day[today()];
@@ -509,6 +510,12 @@ cv.addEventListener('pointerdown', e => {
   sel = t;
   hold(e); dress();
 });
+// Bare wall lets go of a tool that's selected, and so does the red round the board.
+addEventListener('pointerdown', e => {
+  if (e.button || drag || (e.target !== $('stage') && e.target !== $('app'))) return;
+  if (telling) hush();
+  if (sel || slider) { sel = null; slider = ''; dress(); }
+});
 function hold(e) { back = null; try { cv.setPointerCapture(e.pointerId); } catch { /* already gone */ } cv.classList.add('held'); touched(); poke(); }
 
 $('drawer').addEventListener('pointerdown', e => {
@@ -600,7 +607,7 @@ for (const type of ['pointerup', 'click']) addEventListener(type, e => { if (byM
 $('say').addEventListener('click', hush); // read it already
 $('onward').addEventListener('click', e => { if (soon(e, 'board')) return; mark('board'); if (+id === BOARDS.length) open(); else { openBoard(+id + 1); if (!e.detail) toWall(); } });
 $('grip').addEventListener('click', e => {
-  const b = e.target.closest('button');
+  const b = e.target.closest('[data-do]');
   if (!b || !sel) return;
   halt();
   ({ back: () => swing(sel, -1), on: () => swing(sel, 1), flip: () => flip(sel), down: () => {
@@ -857,8 +864,15 @@ $('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSo
 
 // ---- Free hang ---------------------------------------------------------------------------------------------------
 
-$('drip').addEventListener('click', () => { touched(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
-function showBeat() { const s = (+$('beat').value).toFixed(1); $('secs').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds'); }
+// Keep dropping has a button in the strip and a small one beside the swing buttons, which stand there while a tool is
+// selected: most of the time, to somebody who's making a tune.
+const drips = document.querySelectorAll('.drip');
+function rain(yes) { dripping = yes; for (const b of drips) b.setAttribute('aria-pressed', yes); }
+for (const b of drips) b.addEventListener('click', () => { touched(); rain(!dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
+function showBeat() {
+  const s = (+$('beat').value).toFixed(1); $('secs').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds');
+  if (dripping) nextDrip = Math.min(nextDrip, Math.max(world.t, lastDrip + +s)); // a shorter time counts from the last ball, not from the next
+}
 $('beat').addEventListener('input', showBeat);
 $('beat').addEventListener('change', () => { remember(); dress(); });
 $('clear').addEventListener('click', () => { if (up.length) { up = []; moved(); } });
@@ -884,7 +898,7 @@ function advance(dt) {
     const grip = drag?.going && world.hammers.find(h => h.t === drag.swing); // a hammer that's held by its handle doesn't swing until it's let go
     while (acc >= DT) {
       acc -= DT; due = now + late - acc;
-      if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
+      if (dripping && world.t >= nextDrip) { world.drop(board.drop); lastDrip = nextDrip; nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
       if (grip) { [grip.x, grip.y] = heading({ ...grip.t, r: drag.was }); grip.w = 0; }
       world.step();
       if (mode !== 'free' && !trail.end) { // the chalk line stops where the ball lands
@@ -1042,7 +1056,7 @@ function refill() { // the list, if it's open, with what has changed since
 let guard = null;
 function open() {
   if (!$('sheet').hidden) return;
-  callOff(); halt(); dripping = false; $('drip').setAttribute('aria-pressed', 'false');
+  callOff(); halt(); rain(false);
   if (mode === 'free') { world = null; snd.quiet(); } // or the balls would go on ringing behind it
   fill(); $('sheet').hidden = false; $('sheet').scrollTop = 0;
   const here = mode === 'board' && $('page').querySelector('.here'); // from anywhere else, the first card goes back to it

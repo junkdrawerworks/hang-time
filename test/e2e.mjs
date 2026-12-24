@@ -995,8 +995,11 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   for (const [width, height] of sizes) {
     const size = `${width} by ${height}`; await p.setViewportSize({ width, height }); await redrawn(p);
     await p.evaluate(() => { hangTime.openBoard(9); hangTime.hang([]); }); assert.deepEqual(await buttons(), [], size);
-    await p.evaluate(() => document.querySelector('#drawer button').click()); assert.equal(await p.isVisible('#grip'), true); assert.deepEqual(await buttons(), [], size + ', selected');
+    await p.evaluate(() => document.querySelector('#drawer button').click()); assert.equal(await p.isVisible('#grip'), true); assert.equal(await p.isVisible('#rain'), false, 'not on a board'); assert.deepEqual(await buttons(), [], size + ', selected');
     await p.evaluate(() => hangTime.openFree()); assert.deepEqual(await buttons(), [], size + ', Free hang');
+    // The balls can be stopped and started with a tool selected, and it stays selected. The handsaw has the most buttons.
+    await p.evaluate(() => { hangTime.hang([]); document.querySelector('#drip').click(); document.querySelector('#drawer [data-k="saw"]').click(); }); assert.deepEqual(await buttons(), [], size + ', selected in Free hang');
+    const rain = () => p.evaluate(() => [...document.querySelectorAll('.drip')].map(b => b.getAttribute('aria-pressed')).join()); assert.equal(await rain(), 'true,true'); await p.tap('#rain'); assert.equal(await rain(), 'false,false', size); await p.tap('#rain'); assert.equal(await rain(), 'true,true'); assert.deepEqual(await p.evaluate(() => [hangTime.state.sel?.k, document.getElementById('grip').hidden]), ['saw', false]);
   }
   // The longest things the card has to say, with two washers missed: the first time any is, a better run than before, the
   // end of the first chapter and of the second, and every board.
@@ -1115,6 +1118,23 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   const can = () => p.evaluate(() => hangTime.state.board.can.x), red = () => p.evaluate(() => { const v = document.getElementById('wall'), k = v.width / 12.84, d = v.getContext('2d').getImageData(4 * k, 14 * k, 5 * k, 4 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 70 && d[i + 1] < 110 && d[i + 2] < 80) n++; return n > 50; });
   await hand.tap(...await hand.at(1, 3)); await hand.reach(await hand.at(9, 15.4), await hand.at(6, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can() > 7, await red(), await p.evaluate(() => nopes)], [true, true, 2]); // one refusal is two knocks
   await hand.send('touchMove', ...await hand.at(5, 15.4)); await hand.send('touchMove', ...await hand.at(10, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can(), await red()], [10, false]); await hand.send('touchEnd');
+  await p.context().close();
+}
+
+// A tap on the red round the board lets go of a tool, as one on bare wall does, and one in the header or on the chest doesn't.
+for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
+  const p = await visit({ at: 'free', met: { free: 1 } }, { viewport: { width, height } }), hand = await finger(p), box = q => p.locator(q).boundingBox();
+  const wall = await box('#wall'), head = await box('header'), foam = await box('#foam'), sel = async (x, y) => { await p.evaluate(() => { hangTime.hang([]); document.querySelector('#drawer button').click(); }); await hand.tap(x, y); return p.evaluate(() => hangTime.state.sel?.k ?? ''); };
+  assert.equal(await sel(wall.x - 10, wall.y + wall.height / 2), '', 'the red'); assert.equal(await sel(...await hand.at(1, 14)), '', 'the wall'); assert.equal(await sel(head.x + head.width / 2, head.y + 2), 'wrench', 'the header'); assert.equal(await sel(foam.x + 3, foam.y + 2), 'wrench', 'the chest');
+  await p.context().close();
+}
+
+// A shorter time between balls counts from the last ball: moved from 2.4 seconds to 0.4 half a second after one, the next is
+// due at once. A longer one leaves the next ball when it was.
+{
+  const p = await visit({ at: 'free', free: '3.5|9,16.2|||||2.4', met: { free: 1 } }, { before: byHand, deviceScaleFactor: 1 }), set = v => p.locator('#beat').fill(v), balls = n => p.evaluate(n => { step(n); return hangTime.state.balls.length; }, n);
+  assert.equal(await p.evaluate(() => document.getElementById('beat').value), '2.4'); await p.tap('#drip'); assert.equal(await balls(30), 1); await set('0.4'); assert.equal(await balls(2), 2, 'at once'); assert.equal(await balls(20), 2); assert.equal(await balls(6), 3, 'and then in time');
+  await set('2.4'); assert.equal(await balls(20), 3); assert.equal(await balls(8), 4); assert.equal(await balls(20), 4);
   await p.context().close();
 }
 
