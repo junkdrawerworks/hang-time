@@ -130,6 +130,15 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .note { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; justify-content: space-between; }
 .wall.note p { margin: 0 2px; } .note button { position: relative; font-weight: 700; font-size: 15px; color: #fff6dc; text-decoration: underline; text-underline-offset: 3px; margin: 4px 2px; }
 .note button::after { content: ''; position: absolute; inset: -11px; }
+#drive p { flex: 1 0 100%; max-width: none; padding-right: max(0px, 100% - 60ch); } #drive .told { color: #ffd35c; font-weight: 600; }
+/* Google Drive, once it's on: a dot on a cloud, green when it's saved, yellow on its way, red when it needs a tap. */
+.cloud { position: relative; flex: none; width: 40px; height: 40px; margin-left: auto; border-radius: 50%; background: var(--teal-deep); color: #fff6dc; display: grid; place-items: center; box-shadow: var(--ring); }
+.cloud::after { content: ''; position: absolute; inset: -2px; }
+.cloud svg { width: 23px; height: 23px; } .cloud i { position: absolute; right: 5px; bottom: 7px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--teal-deep); background: #ffc53a; }
+.cloud[data-is="ok"] i { background: #7fdc8a; } .cloud[data-is="tap"] i, .cloud[data-is="error"] i { background: #ff7a66; }
+.top:not(.past) .cloud:not([hidden]) ~ .close { margin-left: 0; }
+@media (max-width: 439px) { .top.past .cloud { display: none; } } /* no room beside the two small buttons */
+@media (max-width: 345px) { .top:not(.past) h1:has(+ .cloud:not([hidden])) { font-size: 27px; } }
 .tally { margin: -6px 0 8px; font: 700 14.5px/18px Barlow, sans-serif; color: #fff6dc; background: rgba(23, 58, 54, .82); width: fit-content; border-radius: 6px; padding: 1px 9px; }
 .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .card { background: #fbf2d9; border-radius: 10px; padding: 13px 15px 14px; text-align: left; box-shadow: var(--ring), 0 4px 10px rgba(6, 34, 31, .4); display: flex; flex-direction: column; width: 100%; }

@@ -3,7 +3,8 @@ import { Painter, icon, VIEW, MIDDLE, PICKED } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
-import { KEY, COPY, bits, read, fold, damaged, wins, changedAt, firstWin } from './save.js';
+import { KEY, COPY, bits, read, fold, damaged, wins, changedAt, takeIn, firstWin } from './save.js';
+import { drive } from './sync.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
 
@@ -45,10 +46,11 @@ function keep() {
     fold(save, now, mine);
   }
   if (copy !== copied) fold(save, copy);
-  const text = JSON.stringify(save);
+  const text = JSON.stringify(save), won = wins(save);
+  drive.changed(won !== copied);
   try { localStorage.setItem(KEY, text); } catch { keeping = false; return; } // no room, or not allowed: play on
   keeping = true; seen = text;
-  const won = wins(save); if (won !== copy) try { localStorage.setItem(COPY, won); } catch { /* no room for it */ }
+  if (won !== copy) try { localStorage.setItem(COPY, won); } catch { /* no room for it */ }
   copied = won;
   for (const k of mine.keys()) mine.set(k, false);
 }
@@ -186,7 +188,7 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
   keep();
   $('where').textContent = whose === 'guest' ? 'Sent wall' : 'Free hang';
   say('');
-  dress();
+  offerAside(); dress();
   if (whose === 'guest') tell('Somebody sent you this wall. Press Keep dropping to hear it.' + (save.free ? ' Yours is still in Free hang.' : ''));
   layOut();
 }
@@ -243,7 +245,10 @@ function remember() {
   step(); was = now; store();
 }
 function step() { past.push(was); if (past.length > 200) past.shift(); ahead = []; }
-function store() { if (id === 'free') save.freeAt = changedAt(save); if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep(); }
+function store() {
+  if (id === 'free') { save.freeAt = changedAt(save); if (!aside?.whose) setAside(null); }
+  if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep();
+}
 // Everything that changes the wall goes through remember(), so this takes back any of it: hanging, moving, swinging,
 // taking down and Clear, and in Free hang the tin, the can and the time between balls too.
 function undo(back = true) {
@@ -252,7 +257,9 @@ function undo(back = true) {
   halt();
   if (phase === 'won') { again(); sayAgain(); }
   const held = sel;
+  const other = back && id === 'free' && aside?.wall === from.at(-1), here = was;
   to.push(was); putUp(from.pop()); store();
+  if (other) setAside({ wall: here, whose: '' }); // they have changed places
   sel = held && (up.find(t => t.k === held.k && t.c === held.c && t.row === held.row) ?? null);
   if (falling()) refit();
   snd.thunk(); dress(); announce(`${back ? 'Undone' : 'Done again'}. ${plural(up.length, 'tool')} up.`);
@@ -262,9 +269,37 @@ function catchUp() {
   const now = stored();
   if (!now || now === seen || damaged(now)) return;
   fold(save, now, mine); seen = now;
+  showKept(); refill();
+}
+function showKept() { // the wall as it's kept now, if that isn't what's on the screen
   const kept = mode === 'free' ? save[id] || was : save.up[id] ?? was;
   if (kept !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(kept); if (falling()) refit(); }
-  dress(); refill();
+  dress();
+}
+// Google Drive (js/sync.js) brings what has been won on another device, and the wall from Free hang if that was changed there
+// last. The wall that made way for it is put aside, and Undo brings it back the next time Free hang is opened, or straight
+// away if it's open. It stays there until it has been offered and something has been done to the wall since. whose: 'here' or
+// 'there' if it's one that they may be looking for, and '' once they've been told, or if it was only an older state.
+const ASIDE = KEY + '.aside';
+let aside = null;
+function readAside(text) { try { aside = JSON.parse(text); } catch { aside = null; } if (typeof aside?.wall !== 'string') aside = null; }
+readAside(stored(ASIDE));
+function setAside(a) { if (!a && !aside) return; aside = a; try { if (a) localStorage.setItem(ASIDE, JSON.stringify(a)); else localStorage.removeItem(ASIDE); } catch { /* no room for it */ } }
+function offerAside() {
+  if (id !== 'free' || !aside) return;
+  if (past.at(-1) !== aside.wall) past.push(aside.wall);
+  if (!aside.whose || !$('sheet').hidden) return; // with the list open they'd miss it: hide() comes back here
+  tell(aside.whose === 'here' ? 'This wall is from another device. Undo brings back the one that was here.' : 'Another device had a wall too. Undo hangs that one.'); setAside({ ...aside, whose: '' });
+}
+function fromDrive(file, at, other) {
+  const done = () => (mode === 'board' ? isDone(id) : !!save.day[id]?.done), blank = unstarted() && !past.length, was = wins(save), before = done(), moved = takeIn(save, file, at);
+  // One that's waiting to be offered isn't pushed out by another: nobody has seen what came between.
+  if (other && !aside && (moved || other.whose === 'there')) setAside(other);
+  keep();
+  if (wins(save) === was) { dress(); return; }
+  showKept(); if (moved) offerAside();
+  if (mode !== 'free' && phase === 'hang' && !drag) { if (blank && mode === 'board') openBoard(furthest() + 1); else if (done() !== before) greet(); } // a new phone starts where the old one got to
+  refill();
 }
 // A phone keeps an installed game open for days. When it's looked at again and the date has moved on, somebody who had
 // finished yesterday's board gets today's.
@@ -1072,6 +1107,7 @@ function fill() {
   if (unpack(save.guest)?.sol.length) card('The wall you were sent', 'It came in a link. Change what you like: yours is still in Free hang.', () => openFree('guest'));
   const note = el('section', 'wall note', '<button type="button">How to hang and swing things</button>');
   if (furthest() + 3 < BOARDS.length) note.prepend(el('p', '', 'The next three boards are always open, and so is the first of every chapter.'));
+  if (drive.offered) top.querySelector('h1').after(drive.cloud());
   page.append(top, modes, note);
   // How far they've got, by each chapter once there's something in it, and under the title.
   const count = ({ done, of, washers }) => done ? el('small', '', `${done} of ${of}, ${plural(washers, 'washer')}`) : '', all = tally();
@@ -1093,6 +1129,7 @@ function fill() {
   for (const k of Object.keys(NAME)) { const li = el('li'), t = el('div'); t.innerHTML = '<b></b> '; t.firstChild.textContent = NAME[k] + '.'; t.append(DOES[k]); li.append(icon({ k }, 54, 46), t); ul.append(li); }
   help.append(ul); page.append(help);
   note.querySelector('button').addEventListener('click', () => { const h = help.querySelector('h2'); h.tabIndex = -1; h.focus({ preventScroll: true }); help.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); });
+  if (drive.offered) page.append(drive.line());
   page.append(el('footer', 'jd-foot', '<a href="https://junkdrawer.works/">Part of junkdrawer.works</a> <span aria-hidden="true">·</span> <a href="https://junkdrawer.works/privacy.html">Privacy</a>'));
 }
 function bar() { // how the bar at the top of the list stands: over what has gone under it, and past the cards or not
@@ -1102,7 +1139,7 @@ function bar() { // how the bar at the top of the list stands: over what has gon
 $('sheet').addEventListener('scroll', bar, { passive: true });
 function refill() { // the list, if it's open, with what has changed since
   if ($('sheet').hidden) return;
-  const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; bar(); $('page').querySelector('.close').focus({ preventScroll: true });
+  const y = $('sheet').scrollTop, on = document.activeElement?.dataset.drive; fill(); $('sheet').scrollTop = y; bar(); ((on && $('page').querySelector(`[data-drive="${on}"]`)) || $('page').querySelector('.close')).focus({ preventScroll: true });
 }
 let guard = null;
 function open() {
@@ -1117,7 +1154,7 @@ function open() {
   try { if (history.state?.__edgeGuard && guard.adopt()) history.replaceState({ sheet: 1 }, ''); else history.pushState({ sheet: 1 }, ''); } catch { /* no history in here */ }
   $('page').querySelector('.close').focus({ preventScroll: true });
 }
-function hide() { $('sheet').hidden = true; $('app').inert = false; $('menu').focus({ preventScroll: true }); poke(); }
+function hide() { $('sheet').hidden = true; $('app').inert = false; $('menu').focus({ preventScroll: true }); offerAside(); $('undo').disabled = !past.length; poke(); }
 function shut() { if ($('sheet').hidden) return; hide(); try { if (history.state?.sheet) history.back(); } catch { /* */ } }
 addEventListener('popstate', () => { if (!$('sheet').hidden) hide(); });
 try { if (history.state?.sheet) history.replaceState(null, ''); } catch { /* no history in here */ } // reloaded with the list open: it's shut now
@@ -1139,7 +1176,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 addEventListener('pagehide', () => { if (landed()) done(); });
 addEventListener('pageshow', lookedAt); addEventListener('focus', lookedAt);
 function lookedAt() { catchUp(); newDay(); }
-addEventListener('storage', e => { if (e.key === KEY) catchUp(); });
+addEventListener('storage', e => { if (e.key === KEY) catchUp(); else if (e.key === ASIDE) readAside(e.newValue); });
 
 guard = guardEdges({ surfaces: [cv, $('drawer')] });
 snd.setSound(save.sound); showSound();
@@ -1152,6 +1189,7 @@ else openBoard(+save.at || 1);
 document.fonts?.ready.then(() => { painter.refresh(); shelfOf = ''; dress(); });
 Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.fonts?.load(f))).then(() => { painter.refresh(); shelfOf = ''; dress(); }).catch(() => {});
 fit();
+drive.connect({ now: () => save, save: () => { keep(); return save; }, busy: () => !!drag, take: fromDrive });
 
 // For the tests and the screenshots.
 window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], world, chalk, older, steps: [past.length, ahead.length], held: !!drag, moving: [!!loose || !!back, jig.size, flying.length, canJig].join() }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };

@@ -21,6 +21,7 @@
 //
 // Something new in here needs a line in read(), which has to cope with anything, and a rule in fold().
 import { SET, REDONE } from './boards.js';
+import { unpack } from './code.js';
 
 export const KEY = 'hang-time.v1', COPY = KEY + '.won';
 export const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1); // how many washers
@@ -93,6 +94,65 @@ function oneDay(a, b) {
   if (a.drops && b.drops) d.drops = Math.min(a.drops, b.drops);
   if (top.got !== undefined) for (const k of ['best', 'lines']) if (top[k] === undefined) delete d[k];
   return d;
+}
+
+// ---- Google Drive (js/sync.js) ----
+// One file there holds what all of somebody's devices have won and counted, and their own wall. These two put a save and
+// that file together, with fold(), so nothing goes from either. What's in the save but not in the file is each device's own:
+const HERE = ['up', 'at', 'last', 'sound', 'guest'];
+export const APP = 'hang-time', VERSION = 1; // of the file's shape. A newer one is left alone.
+const sorted = x => (isMap(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sorted(x[k])])) : x);
+export const asText = x => JSON.stringify(sorted(x), null, 1);
+const shared = save => Object.fromEntries(KNOWN.filter(k => !HERE.includes(k)).map(k => [k, save[k]]));
+export const sharedText = save => asText(shared(save)); // to see whether there's anything new to send
+export const isFile = x => isMap(x) && x.app === APP && isMap(x.got) && x.version >= 1;
+
+// Everything but the wall. Two devices may run two releases. Then the counts in the save and those in the file can be from
+// different boards under one number, and only a release that has both knows which. So they stay on their own side until
+// this device has that release too. What was won goes across whatever happens.
+function add(save, other) {
+  const { free, freeAt, ...rest } = shared(other);
+  if (other.set !== save.set) for (const k of OLD) delete rest[k];
+  fold(save, JSON.stringify({ ...rest, set: save.set }), undefined, save.set, {});
+}
+// Which of two walls stays: the one that was changed last. When a device joins, an empty one doesn't count against one
+// with tools on it, whenever it was emptied. Whichever stays has the later time from then on.
+const hung = w => !!unpack(w)?.sol.length;
+function wallOf(here, there, first) {
+  const a = { free: '', freeAt: 0, ...(unpack(here.free) ? here : {}) }, b = { free: '', freeAt: 0, ...(unpack(there.free) ? there : {}) };
+  const theirs = !a.free || (!!b.free && (first && hung(a.free) !== hung(b.free) ? hung(b.free) : b.freeAt >= a.freeAt)), [stays, goes] = theirs ? [b, a] : [a, b];
+  const freeAt = stays.free === goes.free ? Math.max(a.freeAt, b.freeAt) : stays.freeAt > goes.freeAt ? stays.freeAt : goes.freeAt + 1;
+  return { free: stays.free, freeAt: stays.free ? Math.max(1, freeAt) : 0, theirs, goes: goes.free !== stays.free && hung(goes.free) ? goes.free : '' };
+}
+// What the file should hold: `files` is what's there now, nothing if there's no file yet, or more than one if two devices
+// made one each at the same moment. The first of them is the one that's kept. first: this device hasn't been put together
+// with this file before. seen: the wall they both had the last time.
+// aside is a wall that had to make way without ever having been on both sides, with `whose` it was, 'here' or 'there', so
+// that it can be brought back. One that was only an older state of the same wall has no `whose`.
+export function together(save, files, { first = true, seen = '' } = {}, set = SET, redone = REDONE) {
+  const text = x => JSON.stringify(x), base = read(text(files[0] ?? shared(save)), set, redone);
+  let aside = null;
+  for (const extra of files.slice(1)) {
+    const x = read(text(extra), set, redone), w = wallOf(base, x, true);
+    if (x.set > base.set) { for (const k of OLD) base[k] = x[k]; base.set = x.set; }
+    add(base, x); Object.assign(base, { free: w.free, freeAt: w.freeAt }); if (w.goes && w.goes !== seen) aside = { wall: w.goes, whose: 'there' };
+  }
+  add(base, save);
+  const w = wallOf(save, base, first), known = !first && w.goes === seen;
+  if (w.goes && w.theirs) aside = { wall: w.goes, whose: known ? '' : 'here' }; else if (w.goes && !known) aside = { wall: w.goes, whose: 'there' };
+  Object.assign(base, { free: w.free, freeAt: w.freeAt }); if (aside?.wall === w.free) aside = null;
+  return { file: { ...Object.assign({}, ...[...files].reverse()), app: APP, version: VERSION, ...shared(base) }, aside }; // with whatever a newer release keeps there
+}
+// And the save, with what's in that file. `at` is the time on its wall when the file was put together: if it has been
+// changed since, it's the newest there is, and stays.
+export function takeIn(save, file, at = save.freeAt) {
+  const x = read(JSON.stringify(file)), was = save.free;
+  add(x, save); // that way round, so that where neither is better every device has the file's
+  const { set, free, freeAt, ...rest } = shared(x);
+  if (set !== save.set) for (const k of OLD) delete rest[k];
+  Object.assign(save, rest);
+  if (save.freeAt === at && free) { save.free = free; save.freeAt = freeAt; }
+  return save.free !== was; // whether the wall is another one now
 }
 
 // Board n is in the can: how many drops the first win took is kept once and never changes, because the count itself goes
