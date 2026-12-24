@@ -29,7 +29,7 @@ const DOES = {
 };
 const MM = ['10 mm', '13 mm', '15 mm', '17 mm', '19 mm'];
 const WONT = { off: 'It has to hang inside the frame.', hook: 'There’s no peg hole there for its second hook.', can: 'The can’s in the way.', tool: 'Something’s already hanging there.' };
-const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'], upFrom = n => `, up from ${n ? NUMBER[n].toLowerCase() : 'none'}`;
 
 // ---- What's kept (js/save.js says what each part is) -------------------------------------------------------------
 const stored = (key = KEY) => { try { return localStorage.getItem(key); } catch { return null; /* not allowed to look */ } };
@@ -811,7 +811,9 @@ function won(b) {
   phase = 'won'; older = null; misses = 0;
   lastGot = b.got;
   const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
-  const best = mode === 'board' ? save.got[id] : save.day[id]?.got, more = best !== undefined && bits(got) > bits(best) ? ` ${NUMBER[bits(got)]} washer${bits(got) > 1 ? 's' : ''}, up from ${NUMBER[bits(best)].toLowerCase().replace('no', 'none')}.` : '';
+  const best = mode === 'board' ? save.got[id] : save.day[id]?.got, more = best !== undefined && bits(got) > bits(best) ? ` ${NUMBER[bits(got)]} washer${bits(got) > 1 ? 's' : ''}${upFrom(bits(best))}.` : '';
+  const most = save.spare[id], fewer = spare > most; // than on any win before: the first one that's kept says nothing
+  if (most === undefined || fewer) save.spare[id] = spare;
   const firstTime = mode === 'board' && !isDone(id), had = tally().washers, clean = Object.values(save.got).every(g => g === 7);
   if (mode === 'board') { firstWin(save, id); if (firstTime || bits(got) > bits(best)) save.got[id] = got; }
   else {
@@ -831,7 +833,7 @@ function won(b) {
   const late = isLate(), gone = mode === 'day' && id < today(), run = mode === 'day' && !late ? streak() : 0; // gone: it's past midnight
   const newcomer = mode === 'day' && !Object.keys(save.got).length; // the boards that show how it all works are still to come
   const lines = missing && !newcomer && !save.lines[id] ? ' The outlines go past all three.' : ''; // before what there might be no room for
-  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first && !lines ? ` First time: drop ${first}.` : ''));
+  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare${fewer ? upFrom(most) : ''}` : ''].filter(Boolean).join(', ') + '.' + (more || (first && !lines && !fewer ? ` First time: drop ${first}.` : ''));
   const next = mode === 'day' && !late ? lines + (run > 1 ? ` ${run} days running.` : '') + (gone ? ' Today’s board is up.' : more || lines ? '' : ' There’s a new one tomorrow.') : (missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '') + lines;
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';

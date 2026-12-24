@@ -845,6 +845,24 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await won(), 0); await p.context().close();
 }
 
+// The most tools anybody had left over on a board are kept, and the card says so when that's beaten, and only then. The first
+// win after an older release sets it without a word. Nothing in the list speaks of it.
+{
+  const met = Object.fromEntries(['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer', 'washers'].map(k => [k, 1])), p = await visit({ at: 24, got: { 1: 7, 23: 7, 24: 7 }, met }, { before: byHand, deviceScaleFactor: 1 });
+  // The can and the washers right under the tin, so that any number of tools will do, hung out of the way.
+  const card = (left, open) => p.evaluate(([left, open]) => { if (open === 'day') hangTime.openDay(); else if (open) hangTime.openBoard(open); const b = hangTime.state.board; Object.assign(b, { fixed: [], can: { x: b.drop, y: 16.2 }, washers: [3.5, 6.5, 9.5].map(y => [b.drop, y]) }); hangTime.hang(b.bag.slice(left).map((k, i) => ({ k: k === 'gun' || k === 'magnet' || k === 'hammer' ? 'tape' : k, c: b.drop > 6 ? 1 : 10, row: 3 + i * 4, r: 0, f: 0 }))); hangTime.press(); run(50); return document.querySelector('#result p').textContent; }, [left, open]);
+  const kept = async n => [(await keptIn(p)).spare[n], await p.evaluate(([k, n]) => JSON.parse(localStorage.getItem(k + '.won')).spare[n], [KEY, n])];
+  assert.equal(await card(1, 24), 'First drop, with a tool to spare.', 'done before this was kept'); assert.deepEqual(await kept(24), [1, 1]);
+  assert.equal(await card(0), 'Drop 2. First time: drop 1.'); assert.equal(await card(1), 'Drop 3, with a tool to spare. First time: drop 1.', 'as good as before'); assert.deepEqual(await kept(24), [1, 1]);
+  assert.equal(await card(3), 'Drop 4, with 3 tools to spare, up from one.'); assert.equal(await card(3), 'Drop 5, with 3 tools to spare. First time: drop 1.', 'said once'); await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await card(2, 24), 'Drop 6, with 2 tools to spare. First time: drop 1.'); assert.deepEqual(await kept(24), [3, 3]);
+  // From none, and beside a better run.
+  assert.equal(await card(0, 25), 'First drop.'); assert.equal(await card(1), 'Drop 2, with a tool to spare, up from none.'); assert.equal(await card(1), 'Drop 3, with a tool to spare. First time: drop 1.');
+  await p.evaluate(() => { hangTime.state.save.got[25] = 1; }); assert.equal(await card(2), 'Drop 4, with 2 tools to spare, up from one. Three washers, up from one.');
+  // The day's board is one too.
+  const all = await p.evaluate(() => { hangTime.openDay(); return hangTime.state.board.bag.length; }); assert.equal(await card(0, 'day'), 'First drop. There’s a new one tomorrow.'); assert.match(await card(all), /^Drop 2, with (a tool|\d tools) to spare, up from none\. There’s a new one tomorrow\.$/);
+  await p.evaluate(() => document.getElementById('menu').click()); assert.doesNotMatch(await p.evaluate(() => [...document.querySelectorAll('#page button')].map(b => b.textContent + b.getAttribute('aria-label')).join()), /spare|left over/); await p.context().close();
+}
+
 // The last board missing from a chapter gets a line of its own, once, and a button to the next chapter with something left in
 // it. So do the last of them all and the last washer, whichever board they are on, and nothing says "every board" until it is.
 {

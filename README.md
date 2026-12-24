@@ -19,6 +19,7 @@
 - **Eight tools.** The wrench and handsaw are ramps (flip the saw and the teeth slow the ball down). The funnel catches wide, the pipe elbow turns a fall sideways, the tape measure throws the ball back, the magnet bends its path, the heat gun blows it along, and the hammer swings.
 - **Undo** takes back anything you did to the wall, Clear in Free hang included, up to two hundred steps.
 - **Three brass washers** hang on every board. They're extras.
+- **Tools to spare.** Many boards can be done with fewer tools than they hand out. The game remembers the most you've had left over on each, and says so when you beat it.
 - **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time. Let the tool go over it and it hangs that way, swing and all.
 - **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday. The last seven days hang under it in the list, for whoever missed one. Played late, the washers count, but the day isn't one of your days running and can't be shared.
 - **Free hang** has every tool and as many as you like. The five wrenches are tuned, and each says its note when you hang it, so with a ball dropping every second or so, the board plays a tune. Share sends your wall as a link, in the time you set. One that somebody sends you has a place of its own beside yours.
