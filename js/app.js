@@ -991,7 +991,7 @@ function fill() {
   if (all.done) modes.before(el('p', 'tally', `${all.done} of ${all.of} boards, ${plural(all.washers, 'washer')}`));
   let told = null; // the line that says when a shut one opens
   for (const c of CHAPTERS) {
-    const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags'), about = c.kinds.map(k => DOES[k]).join(' ') || c.about;
+    const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags'), about = c.kinds.map(k => (c.kinds.length > 1 ? NAME[k] + '. ' : '') + DOES[k]).join(' ') || c.about;
     h.textContent = c.name; h.append(' ', count(tally(c))); p.textContent = about; p.setAttribute('role', 'status');
     const tell = n => { told?.(); told = () => { p.textContent = about; p.className = ''; }; p.className = 'told'; p.style.minHeight = p.getBoundingClientRect().height + 'px'; p.textContent = `Board ${n} opens once you’ve done board\u00a0${n - 3}.`; p.scrollIntoView({ block: 'nearest' }); }; // in place of what the tool does, so nothing moves
     for (let n = c.from; n <= c.to; n++) {

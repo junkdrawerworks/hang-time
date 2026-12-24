@@ -134,8 +134,8 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .card b { display: block; font: 400 18px/1.15 var(--display); margin-bottom: 4px; color: #a32a20; }
 .card span { font-size: 15px; color: #3d4a40; }
 .wall { margin: 0 0 18px; background: rgba(23, 58, 54, .82); border-radius: 12px; padding: 12px 12px 14px; }
-.wall h2 { margin: 0 2px 2px; font: 400 17px/1.2 var(--display); color: #fff6dc; }
-.wall h2 small { float: right; margin-left: 10px; font: 600 14.5px/1.4 Barlow, sans-serif; color: #cfe5de; }
+.wall h2 { margin: 0 2px 2px; font: 400 17px/1.2 var(--display); color: #fff6dc; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 10px; } /* a count that doesn't fit beside the name goes under it */
+.wall h2 small { font: 600 14.5px/1.4 Barlow, sans-serif; color: #cfe5de; }
 .wall p { margin: 0 2px 11px; font-size: 14.5px; font-weight: 500; color: #cfe5de; max-width: 60ch; }
 .wall .told { color: #ffd35c; font-weight: 600; }
 .tags { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
