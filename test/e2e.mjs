@@ -1192,6 +1192,17 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
   await p.context().close();
 }
 
+// The box to copy a wall's link from by hand fits in the strip: the slider and Clear make room for it, Keep dropping stays
+// where it was, and one tap on that is enough to use it.
+for (const [width, height] of [[320, 568], [390, 844], [844, 390], [768, 1024], [1280, 800]]) {
+  const p = await visit({ at: 'free', met: { free: 1 } }, { viewport: { width, height }, before: () => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); Object.defineProperty(navigator, 'share', { value: undefined }); } });
+  const row = () => p.evaluate(() => [...document.querySelectorAll('#loose > *')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return { is: e.id || e.className, left: Math.round(r.left), right: Math.round(r.right) }; })), names = r => r.map(e => e.is).join(), before = await row(); assert.equal(names(before), 'drip,beat,share,clear');
+  await p.tap('#share'); await p.waitForSelector('.copy'); const now = await row(); assert.equal(names(now), 'drip,copy'); assert.ok(now.every(e => e.left >= 0 && e.right <= width) && now[1].right - now[1].left >= 100 && Math.abs(now[0].left - before[0].left) <= 2, `${width} by ${height}: ${JSON.stringify([before, now])}`);
+  assert.equal(await p.evaluate(() => { const s = document.getElementById('strip'); const b = document.activeElement; return [s.scrollWidth <= s.clientWidth, b.className, b.scrollLeft, b.selectionStart, b.value.length - b.selectionEnd].join(); }), 'true,copy,0,0,0', 'all of it, from the start'); await redrawn(p); assert.equal(await p.evaluate(() => document.activeElement.scrollLeft), 0);
+  await p.tap('#drip'); assert.deepEqual([await p.locator('#drip').getAttribute('aria-pressed'), names(await row())], ['true', 'drip,beat,share,clear']);
+  await p.context().close();
+}
+
 // The list of boards: opens, closes with Back, and stays put when a drag slips off the edge of the screen.
 await page.evaluate(() => hangTime.openBoard(2));
 await page.tap('#menu'); assert.equal(await page.isVisible('#sheet'), true);

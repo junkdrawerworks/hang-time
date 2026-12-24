@@ -140,9 +140,10 @@ function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1;
 function strip() {
   $('first').textContent = `Every wrench is a note. Press Keep dropping, then move ${up.some(t => t.k === 'wrench') ? 'one' : 'something'}.`;
   // With nothing hanging there's nothing to clear or to share, and Clear hangs the first wall again instead.
-  const bare = !up.length, clear = $('clear');
-  if (bare) $('loose').querySelector('.copy')?.dispatchEvent(new Event('blur'));
+  const bare = !up.length, clear = $('clear'), copy = () => $('loose').querySelector('.copy');
+  if (bare) copy()?.dispatchEvent(new Event('blur'));
   for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere() || (bare && e.id === 'share'); // whatever is there: a box to copy from can stand in for Share
+  if (copy()) clear.hidden = $('beat').parentElement.hidden = true; // they step aside, or there'd be no seeing that it's a link
   clear.textContent = bare ? 'First wall' : 'Clear';
   if (bare) clear.setAttribute('aria-label', 'Hang the wall Free hang starts with'); else clear.removeAttribute('aria-label');
   $('grip').hidden = !sel || !!telling;
@@ -840,8 +841,8 @@ async function send(text, url, button) {
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ text: all }); return; } catch (err) { if (err.name === 'AbortError' || err.name === 'InvalidStateError') return; } } // closed again, or tapped twice
   try { await navigator.clipboard.writeText(all); button.dataset.words ??= button.textContent; button.textContent = 'Copied'; clearTimeout(+button.dataset.timer); button.dataset.timer = setTimeout(() => { button.textContent = button.dataset.words; }, 1500); } catch { // not allowed to copy (a framed page, say): leave it out to be copied by hand
     const box = document.createElement('input'); box.className = 'copy'; box.readOnly = true; box.value = all.replace('\n', ' '); box.setAttribute('aria-label', 'Copy this');
-    button.replaceWith(box); box.focus(); box.select();
-    box.addEventListener('blur', () => box.replaceWith(button), { once: true });
+    box.addEventListener('blur', () => { box.replaceWith(button); strip(); }, { once: true });
+    button.replaceWith(box); strip(); box.focus(); box.select(); box.scrollLeft = 0; // all of it, from where it starts
   }
 }
 // People compare these, so the drops and the washers have to be the same run's, or say that they aren't.
