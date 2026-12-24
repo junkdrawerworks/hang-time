@@ -51,7 +51,7 @@ const ART = {
     c.fillStyle = lin(c, 0, -0.4, 0, 0.9, '#f4f7f7', '#d5dddf', '#b7c2c5', '#dbe2e3'); c.fill(); edge(c);
     c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 0.05; c.beginPath(); c.moveTo(1, -0.35); c.lineTo(5, -0.35); c.stroke();
     c.fillStyle = 'rgba(52,70,74,.5)'; c.textAlign = 'left'; c.textBaseline = 'middle';
-    words(c, t, 1.55, 0.12, () => { c.font = '.27px "Dela Gothic One", sans-serif'; c.fillText('HANG TIME', 0, -0.1); c.font = '600 .15px Barlow, sans-serif'; c.fillText('8 POINT', 0.02, 0.14); });
+    words(c, t, 1.16, 0.12, () => { c.font = '.21px "Dela Gothic One", sans-serif'; c.fillText('HANG TIME', 0, -0.09); c.font = '600 .15px Barlow, sans-serif'; c.fillText('8 POINT', 0.02, 0.13); }); // and ends before the nearest place for the second hook
     c.beginPath(); // handle
     c.moveTo(-0.5, -0.4); c.lineTo(0.72, -0.4); c.bezierCurveTo(0.95, -0.28, 0.72, -0.05, 0.86, 0.12); c.bezierCurveTo(1.12, 0.34, 1.02, 0.62, 0.8, 0.88);
     c.lineTo(-0.42, 0.88); c.bezierCurveTo(-0.62, 0.84, -0.56, 0.62, -0.5, 0.5); c.bezierCurveTo(-0.72, 0.2, -0.78, -0.1, -0.7, -0.26); c.quadraticCurveTo(-0.66, -0.4, -0.5, -0.4); c.closePath();
@@ -71,8 +71,10 @@ const ART = {
   },
   elbow(c, t) {
     const mid = 1.5, tube = (a, b) => { c.beginPath(); c.moveTo(1.5 - b, -1.85); c.arc(1.5, -1.5, b, Math.PI, Math.PI / 2, true); c.lineTo(1.85, -1.5 + b); c.lineTo(1.85, -1.5 + a); c.arc(1.5, -1.5, a, Math.PI / 2, Math.PI); c.lineTo(1.5 - a, -1.85); c.closePath(); };
+    // It hangs by a strap: the hook is just outside the bend.
+    c.save(); c.rotate(-Math.PI / 4); rr(c, -0.17, -0.17, 0.75, 0.34, 0.17); c.fillStyle = chrome(c, -0.17, 0.17); c.fill(); edge(c, 0.03); c.restore();
     tube(mid - 0.42, mid + 0.42); c.fillStyle = '#8f9c98'; c.fill();
-    c.save(); tube(mid - 0.42, mid + 0.42); c.clip(); c.strokeStyle = 'rgba(30,50,48,.28)'; c.lineWidth = 0.3; c.beginPath(); c.arc(1.5, -1.5, 1.2, Math.PI, Math.PI / 2, true); c.stroke(); c.restore();
+    c.save(); tube(mid - 0.42, mid + 0.42); c.clip(); c.strokeStyle = 'rgba(30,50,48,.28)'; c.lineWidth = 0.3; c.beginPath(); c.moveTo(0.3, -2.1); c.arc(1.5, -1.5, 1.2, Math.PI, Math.PI / 2, true); c.lineTo(2.1, -0.3); c.stroke(); c.restore();
     c.lineCap = 'round'; c.lineJoin = 'round';
     const walls = () => { for (const [r, s] of [[1.92, 1], [1.08, -1]]) { c.beginPath(); c.moveTo(1.5 - r - s * 0.13, -2.13); c.lineTo(1.5 - r, -1.82); c.lineTo(1.5 - r, -1.5); c.arc(1.5, -1.5, r, Math.PI, Math.PI / 2, true); c.lineTo(1.82, -1.5 + r); c.lineTo(2.13, -1.5 + r + s * 0.13); c.stroke(); } };
     c.lineWidth = 0.2; c.strokeStyle = 'rgba(28,40,42,.6)'; walls();
@@ -87,7 +89,7 @@ const ART = {
     c.beginPath(); c.arc(0, 0, 0.5, 0, TAU); c.fillStyle = '#26292a'; c.fill();
     c.beginPath(); c.arc(0, 0, 0.42, 0, TAU); c.strokeStyle = '#ffd35c'; c.lineWidth = 0.035; c.stroke();
     c.fillStyle = '#ffd35c'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = '.33px "Dela Gothic One", sans-serif'; c.fillText('25', 0, -0.04); c.font = '700 .13px Barlow, sans-serif'; c.fillText('FEET', 0, 0.2);
+    c.font = '.28px "Dela Gothic One", sans-serif'; c.fillText('25', 0, -0.2); c.font = '700 .13px Barlow, sans-serif'; c.fillText('FEET', 0, 0.27); // above and below its hook
   },
   magnet(c) {
     const u = (a, b) => { c.beginPath(); c.moveTo(-b, 1.69); c.lineTo(-b, 0.45); c.arc(0, 0.45, b, Math.PI, 0); c.lineTo(b, 1.69); c.lineTo(a, 1.69); c.lineTo(a, 0.45); c.arc(0, 0.45, a, 0, Math.PI, true); c.lineTo(-a, 1.69); c.closePath(); };
@@ -219,6 +221,8 @@ export class Painter {
     const c = this.c, a = Math.atan2(dir[1], dir[0]) + jig, put = (s, dx, dy) => {
       c.save(); c.translate(x + dx, y + dy); c.rotate(a); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
     };
+    const [hx, hy] = RING[t.r ?? 0], second = hooks && rests && (t.k === 'saw' || t.k === 'hammer' || (t.k === 'wrench' && hx * hx + hy * hy < (WRENCH_LEN[t.s ?? 1] + 0.1) ** 2)); // the shortest wrench doesn't reach the furthest ones
+    if (second && t.k === 'wrench') this.hook(x + hx, y + hy); // its jaw sits over it
     c.globalAlpha = 0.42 * alpha; put(this.sprite(t, 'shadow'), 0.13 + lift, 0.2 + lift * 1.4);
     c.globalAlpha = bad ? 0.6 : alpha; put(this.sprite(t), 0, 0);
     c.globalAlpha = 1;
@@ -226,7 +230,7 @@ export class Painter {
     c.globalAlpha = 1;
     if (hooks && t.k !== 'shelf' && t.k !== 'plate') {
       this.hook(x, y);
-      if (t.k === 'wrench' || t.k === 'saw' || t.k === 'hammer') { const [dx, dy] = RING[t.r ?? 0]; if (rests) this.hook(x + dx, y + dy); }
+      if (second && t.k !== 'wrench') this.hook(x + hx, y + hy);
     }
   }
   // The one in somebody's hand goes on a canvas of its own, just big enough, at the wall's scale. Answers where its hook
@@ -277,9 +281,10 @@ export class Painter {
     c.fillStyle = '#3d3a30'; c.font = '700 .23px Barlow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LEAVE IT', 0, 0.015);
     c.restore();
   }
+  onBoard() { const c = this.c; c.beginPath(); c.rect(0, -0.88, W, BENCH + 0.88); c.clip(); } // and not over the frame or the bench
   air(t, time, on) { // where a heat gun blows. With the time standing still so does this, in the colour it has when it's on
     const c = this.c, [ux, uy] = heading(t);
-    c.save(); c.translate(t.c + 0.5, t.row + 0.5); c.rotate(Math.atan2(uy, ux)); c.translate(BLOW.x, 0); c.lineCap = 'round';
+    c.save(); this.onBoard(); c.translate(t.c + 0.5, t.row + 0.5); c.rotate(Math.atan2(uy, ux)); c.translate(BLOW.x, 0); c.lineCap = 'round';
     for (let i = 0; i < 7; i++) {
       const f = ((i / 7 + (on ? time * 1.7 : 0)) % 1), x = f * BLOW.reach, w = (BLOW.wide + BLOW.spread * x) * 0.8;
       c.globalAlpha = (on ? 0.6 : 0.3) * (1 - f) * Math.min(1, f * 6 + 0.2); c.strokeStyle = on ? '#ffd9a0' : '#e9fff9'; c.lineWidth = 0.06;
@@ -289,13 +294,13 @@ export class Painter {
   }
   pull(t, time, on) { // and where a magnet reaches
     const c = this.c, x = t.c + 0.5, y = t.row + 0.5 + 1.55;
-    c.lineCap = 'round';
+    c.save(); this.onBoard(); c.lineCap = 'round';
     for (let i = 0; i < 3; i++) {
       const f = on ? 1 - ((i / 3 + time * 0.9) % 1) : (i + 1) / 3.2, r = 0.7 + f * 1.9;
       c.globalAlpha = (on ? 0.5 : 0.26) * (1 - f * 0.7); c.strokeStyle = '#e9fff9'; c.lineWidth = 0.055;
       c.beginPath(); c.arc(x, y, r, Math.PI * 0.22, Math.PI * 0.78); c.stroke();
     }
-    c.globalAlpha = 1;
+    c.restore(); c.globalAlpha = 1;
   }
   tin(x, ready = true) { // the tin of bearings the ball comes out of
     const c = this.c;
