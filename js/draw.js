@@ -221,7 +221,7 @@ export class Painter {
     };
     c.globalAlpha = 0.42 * alpha; put(this.sprite(t, 'shadow'), 0.13 + lift, 0.2 + lift * 1.4);
     c.globalAlpha = alpha; put(this.sprite(t), 0, 0);
-    if (bad) { c.globalAlpha = 0.9; this.outline(t, '#ff5a3c', 0.1, x, y); }
+    if (bad) { c.globalAlpha = 0.9; this.outline(t, '#ff5a3c', 0.1, { x, y, jig }); }
     c.globalAlpha = 1;
     if (hooks && t.k !== 'shelf' && t.k !== 'plate') {
       this.hook(x, y);
@@ -248,8 +248,8 @@ export class Painter {
     c.beginPath(); c.arc(x - 0.015, y - 0.04, 0.03, 0, TAU); c.fillStyle = '#fff2c4'; c.fill();
   }
   // The marker line round a tool's place, like a real shop wall.
-  outline(t, colour = '#f7f2df', wide = 0.075, x = t.c + 0.5, y = t.row + 0.5, gap = 0.1) {
-    const key = `line/${t.k}/${t.f ? 1 : ''}/${t.s ?? ''}/${t.w ?? ''}/${colour}/${wide}/${gap}`;
+  outline(t, colour = '#f7f2df', wide = 0.075, { x = t.c + 0.5, y = t.row + 0.5, jig = 0 } = {}) {
+    const gap = 0.1, key = `line/${t.k}/${t.f ? 1 : ''}/${t.s ?? ''}/${t.w ?? ''}/${colour}/${wide}`;
     let s = this.sprites.get(key);
     if (!s) {
       const body = this.sprite(t), pad = 0.3, w = body.w + pad * 2, h = body.h + pad * 2;
@@ -259,7 +259,7 @@ export class Painter {
       this.sprites.set(key, s = { cv, x0: body.x0 - pad, y0: body.y0 - pad, w, h });
     }
     const c = this.c, [ux, uy] = heading(t);
-    c.save(); c.translate(x, y); c.rotate(Math.atan2(uy, ux)); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
+    c.save(); c.translate(x, y); c.rotate(Math.atan2(uy, ux) + jig); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
   }
   taped(t) { // a strip of masking tape: this one was here already
     if (t.k === 'plate' || t.k === 'shelf') return;

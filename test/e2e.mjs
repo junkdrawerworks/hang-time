@@ -604,6 +604,22 @@ for (const reducedMotion of ['reduce', 'no-preference']) {
   await p.context().close();
 }
 
+// A tool rocks when it's hung, comes round when it's swung, shakes when it can't be, and slides back from where it can't
+// hang. All of that is for show: where it hangs changes at once, and it's soon still. With less motion there's none of it.
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  const p = await visit({ at: 'free', free: '3.5|9,16.2||||', met: { free: 1 } }, { before: byHand, reducedMotion }), hand = await finger(p), lively = reducedMotion !== 'reduce';
+  const now = () => p.evaluate(() => { const s = hangTime.state, h = document.getElementById('hand'); return [s.up.map(t => [t.c, t.row, t.r].join('-')).join(' '), s.moving.split(',').slice(0, 2).join(), h.hidden ? '' : 'hand'].join(' | '); });
+  const then = async (at, live, still) => { await p.evaluate(() => step()); assert.equal(await now(), `${at} | ${lively ? live : still}`); await p.evaluate(() => step(90)); assert.equal(await now(), `${at} | ${still}`); };
+  await p.focus('#drawer button'); await p.keyboard.press('Enter'); const at = (await now()).split(' | ')[0]; await then(at, 'false,1 | ', 'false,0 | ');
+  await p.keyboard.press('r'); await then(at.replace(/\d+$/, r => +r + 1), 'false,1 | ', 'false,0 | '); await p.keyboard.press('e'); await then(at, 'false,1 | ', 'false,0 | ');
+  // Nowhere to go: a wall full of tapes. The one in the corner can't move up.
+  await p.evaluate(() => hangTime.hang([1, 3, 5, 7, 9].flatMap(row => [1, 3, 5, 7, 9].map(c => ({ k: 'tape', c, row, r: 0, f: 0 }))))); const full = (await now()).split(' | ')[0];
+  await hand.tap(...await hand.at(1.5, 1.5)); await p.keyboard.press('ArrowUp'); await then(full, 'false,1 | ', 'false,0 | ');
+  // Let go on top of the others: one that was up goes back to its hook, and one out of the drawer to the drawer.
+  for (const from of [await hand.at(1.5, 9.5), await hand.middle('#drawer button')]) { await hand.reach(from, await hand.at(5.5, 7.4)); await hand.send('touchMove', ...await hand.at(5.6, 7.4)); await p.evaluate(() => step()); await hand.send('touchEnd'); await then(full, 'true,0 | hand', 'false,0 | '); }
+  await p.context().close();
+}
+
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {
@@ -788,7 +804,7 @@ for (const reducedMotion of ['reduce', 'no-preference']) {
     const start = [() => hand.middle('#drawer button'), () => hand.at(5, 7.5), () => hand.at(8.5, 4.5), () => hand.at(3.5 + 4.1, 7.5), () => hand.at(i % 2 ? 9 : 3.5, i % 2 ? 15.5 : -0.8)][from];
     await hand.reach(await start(), i % 11 === 10 ? await hand.middle('#drop') : await hand.at((i * 7) % 12, from === 4 ? (i % 2 ? 15.5 : -0.8) : 3 + dy), 4);
     if (from < 3 && i % 11 !== 10) assert.equal(await p.evaluate(() => hangTime.state.held), true, `drag ${i}`);
-    await ends[how](); await redrawn(p);
+    await ends[how](); await redrawn(p); if (how === 'let') await p.waitForFunction(() => document.getElementById('hand').hidden, null, { timeout: 2000 }); // one that wouldn't fit takes a moment to slide back
     const s = await p.evaluate(() => { const s = hangTime.state; return { held: s.held, hand: document.getElementById('hand').hidden, wall: document.getElementById('wall').className, out: document.querySelectorAll('#drawer .out').length, ghost: !!s.sel && !s.up.includes(s.sel), grip: document.getElementById('grip').hidden === !s.sel, wall2: s.save[s.id] !== undefined, off: s.up.some(t => t.c !== Math.round(t.c) || t.c < 0 || t.c > 11 || t.row < 0 || t.row > 14) }; });
     assert.deepEqual(s, { held: false, hand: true, wall: '', out: 0, ghost: false, grip: true, wall2: true, off: false }, `drag ${i}, ${how}`);
     if (['cancelled', 'esc', 'turned'].includes(how)) assert.deepEqual(await p.evaluate(() => hangTime.state.up.map(t => [t.k, t.c, t.row, t.r].join())), ['wrench,3,7,0', 'tape,8,4,0'], `drag ${i} put back`);
