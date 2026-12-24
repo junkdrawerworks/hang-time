@@ -251,6 +251,17 @@ await page.tap('#drip'); await page.waitForTimeout(1500);
 assert.ok(await page.evaluate(() => hangTime.state.balls.length) >= 2, 'several balls at once');
 await page.tap('#drip');
 
+// On a computer Share copies, and however often it's tapped it goes back to its own word.
+{
+  const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
+  await p.evaluate(() => hangTime.openFree());
+  await p.click('#share'); await p.waitForFunction(() => document.getElementById('share').textContent === 'Copied');
+  await p.click('#share'); await p.waitForTimeout(2000);
+  assert.equal(await p.locator('#share').innerText(), 'Share');
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^A wall I hung in Hang Time:\nhttps:\/\/hang-time\.junkdrawer\.works\/#w=/);
+  await p.context().close();
+}
+
 // The list of boards: opens, closes with Back, and stays put when a drag slips off the edge of the screen.
 await page.evaluate(() => hangTime.openBoard(2));
 await page.tap('#menu'); assert.equal(await page.isVisible('#sheet'), true);

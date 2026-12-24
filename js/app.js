@@ -481,8 +481,8 @@ function streak() { let n = 0; for (const d = new Date(today() + 'T12:00'); ; d.
 
 async function send(text, url, button) {
   const all = text + '\n' + url;
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ text: all }); return; } catch (err) { if (err.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(all); const was = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = was; }, 1500); } catch { // not allowed to copy (a framed page, say): leave it out to be copied by hand
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ text: all }); return; } catch (err) { if (err.name === 'AbortError' || err.name === 'InvalidStateError') return; } } // closed again, or tapped twice
+  try { await navigator.clipboard.writeText(all); button.dataset.words ??= button.textContent; button.textContent = 'Copied'; clearTimeout(+button.dataset.timer); button.dataset.timer = setTimeout(() => { button.textContent = button.dataset.words; }, 1500); } catch { // not allowed to copy (a framed page, say): leave it out to be copied by hand
     const box = document.createElement('input'); box.className = 'copy'; box.readOnly = true; box.value = all.replace('\n', ' '); box.setAttribute('aria-label', 'Copy this');
     button.replaceWith(box); box.focus(); box.select();
     box.addEventListener('blur', () => box.replaceWith(button), { once: true });
