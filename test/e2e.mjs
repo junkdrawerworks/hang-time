@@ -373,8 +373,8 @@ for (const before of [() => { Storage.prototype.setItem = () => { throw new DOME
   // The washers are explained on the first card with one missing, and only there.
   const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n), card = () => p.locator('#result p').innerText();
   await p.evaluate(() => { hangTime.state.save.got = { 1: 7 }; hangTime.openBoard(2); }); assert.equal(await p.locator('#say').innerText(), 'Pull the yellow handle, or tap the tool again, to swing it.');
-  await spoil(2); await win(p); assert.match(await card(), /drop\. Two washers still up there\. They’re extras\.$/i);
-  await p.evaluate(() => hangTime.openBoard(3)); await spoil(1); await win(p); assert.match(await card(), /\. One washer still up there\.$/);
+  await spoil(2); await win(p); assert.match(await card(), /drop\. Two washers still up there\. They’re extras\. The outlines go past all three\.$/i);
+  await p.evaluate(() => hangTime.openBoard(3)); await spoil(1); await win(p); assert.match(await card(), /\. One washer still up there\.$/, 'one has been painted here');
   await p.context().close();
 }
 
@@ -593,7 +593,7 @@ await page.tap('#drip');
   // What Share says: the drops and the washers are the same run's, or it says that they aren't. Outlines count if they
   // were up by then.
   await clock('05'); await p.evaluate(() => hangTime.openDay()); await spoil(1); await win(p);
-  assert.equal(await card(), 'First drop. There’s a new one tomorrow.'); assert.equal(await p.locator('#result .plain').innerText(), 'Try for more');
+  assert.equal(await card(), 'First drop. The outlines go past all three.'); assert.equal(await p.locator('#result .plain').innerText(), 'Try for more');
   assert.equal(await shared(), 'Hang Time, Tuesday Jan 5: 🟡🟡⚪ in 1 drop' + site + '05');
   await p.tap('#result .plain'); await p.evaluate(() => { hangTime.openDay(); hangTime.hang([]); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase === 'hang', null, { timeout: 25000 });
   await p.tap('#hint'); await win(p); assert.equal(await card(), 'Drop 3. Three washers, up from two.'); assert.equal(await shared(), 'Hang Time, Tuesday Jan 5: in the can on drop 1, 🟡🟡🟡 on drop 3, with 1 outline' + site + '05');
@@ -793,7 +793,7 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   const p = await visit({ at: 2, got: { 1: 7, 2: 1, 3: 3 }, drops: { 2: 3, 3: 1 }, won: { 2: 2 }, met: { wrench: 1, washers: 1 } }, { before: () => { window.notes = 0; const set = AudioParam.prototype.setValueAtTime; AudioParam.prototype.setValueAtTime = function (v, t) { if (v === 1318.5 || v === 1568 || v === 2093) notes++; return set.call(this, v, t); }; } });
   const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n), line = () => p.locator('#result p').innerText(), won = async () => { await p.evaluate(() => { hangTime.hang(hangTime.state.board.sol); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 }); return p.evaluate(() => { notes = 0; return document.querySelectorAll('#result .pop').length; }); };
   await p.tap('#wall', { position: { x: 5, y: 60 } });
-  await spoil(1); assert.equal(await won(), 2); assert.equal(await line(), 'Drop 4. Two washers, up from one.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 2);
+  await spoil(1); assert.equal(await won(), 2); assert.equal(await line(), 'Drop 4. Two washers, up from one. The outlines go past all three.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 2);
   await p.evaluate(() => hangTime.openBoard(2)); assert.equal(await won(), 3); assert.equal(await line(), 'Drop 5. Three washers, up from two.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 3);
   await won(); assert.equal(await line(), 'Drop 6. First time: drop 2.', 'as good as it was'); await p.evaluate(() => hangTime.openBoard(3)); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 0, 'gone before they came');
   await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await won(), 0); await p.context().close();
@@ -817,16 +817,17 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
-// After five, eight and twelve misses in a row on a board there's a second sentence, once each: look at it empty, the
-// outlines, or leave it. Opening it again, or doing it, starts the count again.
+// After three, five, eight and twelve misses in a row on a board there's a second sentence, once each: look at it empty, what
+// the washers show, the outlines, or leave it. Opening it again, or doing it, starts the count again.
 {
   const all = ['wrench', 'saw', 'tape', 'magnet', 'gun', 'funnel', 'elbow', 'hammer'], p = await visit({ at: 18, got: { 1: 7, 15: 7, 17: 7 }, met: Object.fromEntries(all.map(k => [k, 1])) }, { before: byHand, deviceScaleFactor: 1 });
   const wide = () => p.evaluate(() => { const b = hangTime.state.board; b.can = { x: b.can.x > 6 ? 2 : 10, y: 16.2 }; hangTime.hang(b.sol); }), miss = () => p.evaluate(() => { hangTime.press(); run(50); return document.getElementById('say').textContent + (document.getElementById('onward').hidden ? '' : ' [on]'); });
   const said = async n => { const all = []; for (let i = 1; i <= n; i++) { const s = await miss(), more = s.replace(/^(On the bench, \d+ holes? \w+ of the can|(On the bench|Just wide)(\. The chalk line is where it went)?|Off the can\. So close)\. ?/, ''); if (more) all.push(`${i}: ${more}`); } return all; };
-  const [five, eight, twelve] = ['5: Try a drop with nothing hung, to see what’s already there.', '8: The dashed button paints an outline where a tool goes.', '12: You can leave it for now: the next boards are open. [on]'];
-  await wide(); assert.deepEqual(await said(14), [five, eight, twelve, '13: [on]', '14: [on]']); assert.equal(await p.locator('#hint.look').count(), 1);
+  const [three, five, eight, twelve] = ['3: Try a drop with nothing hung, to see what’s already there.', '5: The washers hang along one way through.', '8: The dashed button paints an outline where a tool goes.', '12: You can leave it for now: the next boards are open. [on]'];
+  await wide(); assert.deepEqual(await said(14), [three, five, eight, twelve, '13: [on]', '14: [on]']); assert.equal(await p.locator('#hint.look').count(), 1);
   await p.tap('#onward'); assert.equal(await p.evaluate(() => hangTime.state.id), '19'); await p.evaluate(() => hangTime.openBoard(18)); assert.equal(await p.isVisible('#onward'), false);
-  await p.tap('#hint'); await wide(); assert.deepEqual(await said(9), [], 'the outline is up'); await p.evaluate(() => { hangTime.openBoard(18); delete hangTime.state.save.lines[18]; }); await p.evaluate(() => hangTime.hang([])); assert.deepEqual(await said(8), [eight], 'nothing was hung');
+  await p.tap('#hint'); await wide(); assert.deepEqual(await said(9), [], 'the outline is up, and there’s only the one'); await p.evaluate(() => { hangTime.openBoard(18); delete hangTime.state.save.lines[18]; }); await p.evaluate(() => hangTime.hang([])); assert.deepEqual(await said(8), [five, eight], 'nothing was hung');
+  await p.evaluate(() => { hangTime.openDay(); const b = hangTime.state.board; b.can = { x: b.drop > 6 ? 1 : 11, y: 16.2 }; hangTime.hang([]); }); assert.deepEqual((await said(5)).slice(-1), [five], 'the day’s board');
   // What's open from here: one more board, none at all, or the last one.
   const last = async (n, got) => { await p.evaluate(([n, got]) => { hangTime.state.save.got = got; hangTime.openBoard(n); }, [n, got]); await wide(); return (await said(12)).filter(x => x.startsWith('12')); };
   assert.deepEqual(await last(22, { 21: 7 }), [twelve]); assert.deepEqual(await last(23, { 21: 7 }), ['12: You can leave it for now: the next board is open. [on]']); assert.deepEqual(await last(24, { 21: 7 }), []); assert.deepEqual(await last(80, { 79: 7 }), []);
@@ -1033,7 +1034,7 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
     });
     assert.deepEqual(spills, [], `${width} by ${height}`); assert.equal(Object.keys(walls).length, 1, `${width} by ${height}: ${JSON.stringify(walls)}`);
     // The way on from a board that's done waits where there's no room for it beside the words, and it's back with the next ones.
-    assert.deepEqual([on.includes(5), on.includes(6), small.includes(4), small.includes(5)], [width > 320, true, false, true], `${width} by ${height}: ${on} and ${small}`);
+    assert.deepEqual([on.includes(3), on.includes(4), small.includes(4), small.includes(3)], [width > 320, true, false, true], `${width} by ${height}: ${on} and ${small}`);
   }
   await p.context().close();
 }
@@ -1069,7 +1070,8 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   const upTo = (n, but = {}) => ({ ...Object.fromEntries([...Array(n).keys()].map(i => [i + 1, 7])), ...but });
   for (const [n, got, drops, day, heading, words, button] of [
     [1, {}, 0, {}, 'In the can.', 'First drop. Two washers still up there. They’re extras.', 'Next board'],
-    [9, { 1: 3, 9: 0 }, 41, {}, 'In the can.', 'Drop 42. One washer, up from none.', 'Next board'],
+    [9, { 1: 3, 9: 0 }, 41, {}, 'In the can.', 'Drop 42. One washer, up from none. The outlines go past all three.', 'Next board'],
+    [10, { 1: 7, 10: 7 }, 41, {}, 'In the can.', 'Drop 42. Two washers still up there. They’re extras. The outlines go past all three.', 'Next board'],
     [8, upTo(7), 41, {}, 'That’s the wrenches.', '8 boards, 22 of 24 washers. Today’s board is in the list too, a new one every day.', 'On to the handsaw'],
     [16, upTo(15), 41, { x: {} }, 'That’s the handsaw.', 'Drop 42. 8 boards, 22 of 24 washers.', 'On to the elbow'],
     [80, upTo(79), 41, {}, 'That’s every board.', 'Drop 42. 80 boards, 238 of 240 washers.', 'All boards'],

@@ -774,13 +774,14 @@ function done() { // the ball has stopped being interesting
   const more = nudge(++misses); if (more) say(`${$('say').textContent.replace(' The chalk line is where it went.', '')} ${more}`); // they know that by now, and there's to be room for the button
   dress();
 }
-// After a few misses in a row, a second sentence, once each. Never the answer: a way to look at the board, the outlines, or
-// leaving it for now.
+// After a few misses in a row, a second sentence, once each. Never the answer: a way to look at the board, what the washers
+// show, the outlines, or leaving it for now.
 const nextOpen = () => +id < BOARDS.length && isOpen(+id + 1);
 function nudge(n) {
   const lines = save.lines[id] ?? 0;
   if (learning()) return '';
-  if (n === 5 && up.length === board.bag.length && lines < board.sol.length && board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf')) return 'Try a drop with nothing hung, to see what’s already there.';
+  if (n === 3 && up.length === board.bag.length && lines < board.sol.length && board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf')) return 'Try a drop with nothing hung, to see what’s already there.';
+  if (n === 5 && lines < board.sol.length) return 'The washers hang along one way through.';
   if (n === 8 && !lines) { show(() => { $('hint').classList.remove('look'); $('hint').offsetWidth; $('hint').classList.add('look'); }); return 'The dashed button paints an outline where a tool goes.'; }
   if (n === 12 && mode === 'board' && nextOpen()) return `You can leave it for now: the next ${isOpen(+id + 2) && +id + 2 <= BOARDS.length ? 'boards are' : 'board is'} open.`;
   return '';
@@ -819,17 +820,18 @@ function won(b) {
   keep(); dress();
   if (!keeping) lost ||= 'say';
   const run = mode === 'day' ? streak() : 0;
-  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first ? ` First time: drop ${first}.` : ''));
+  const newcomer = mode === 'day' && !Object.keys(save.got).length; // the boards that show how it all works are still to come
+  const lines = missing && !newcomer && !save.lines[id] ? ' The outlines go past all three.' : ''; // before what there might be no room for
+  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first && !lines ? ` First time: drop ${first}.` : ''));
   const late = mode === 'day' && id < today(); // it's gone midnight
-  const next = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : more ? '' : ' There’s a new one tomorrow.') : missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
+  const next = mode === 'day' ? lines + (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : more || lines ? '' : ' There’s a new one tomorrow.') : (missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '') + lines;
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
-  box.classList.toggle('long', !!ending[2]);
   box.querySelector('h2').textContent = ending ? ending[0] : missing ? 'In the can.' : 'In the can, washers and all.';
   box.querySelector('p').textContent = ending ? [ending[2] ? '' : bitsOf, ...ending.slice(1)].join(' ').trim() : bitsOf + next; // there isn't room for all three
+  box.classList.toggle('long', !!ending[2] || (missing && box.querySelector('p').textContent.length > 60)); // more to say than usual
   box.querySelector('.row').append(...washersRow(got));
   show(() => popIn(box.querySelectorAll('.has')));
-  const newcomer = mode === 'day' && !Object.keys(save.got).length; // the boards that show how it all works are still to come
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); if (!e.detail && phase === 'hang' && $('sheet').hidden) toWall(); }); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
   if (newcomer) btn('Board 1', 'plain', () => openBoard(1));
