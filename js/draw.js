@@ -303,12 +303,12 @@ export class Painter {
   canBack(can, jig = 0) {
     const c = this.c, { half: w, h } = CAN, y = can.y - h;
     c.fillStyle = 'rgba(8,30,28,.35)'; c.beginPath(); c.ellipse(can.x + 0.25, can.y - 0.02, w + 0.25, 0.13, 0, 0, TAU); c.fill();
-    c.save(); c.translate(can.x, can.y); c.rotate(jig); c.translate(-can.x, -can.y);
+    c.save(); c.translate(can.x, can.y - Math.abs(jig) * CAN.half); c.rotate(jig); c.translate(-can.x, -can.y); // on its edge
     c.beginPath(); c.ellipse(can.x, y, w + 0.04, 0.17, 0, 0, TAU); c.fillStyle = '#2b3031'; c.fill(); c.restore();
   }
   canFront(can, jig = 0) {
     const c = this.c, { half: w, h } = CAN, y = can.y - h, x = can.x;
-    c.save(); c.translate(can.x, can.y); c.rotate(jig); c.translate(-can.x, -can.y);
+    c.save(); c.translate(can.x, can.y - Math.abs(jig) * CAN.half); c.rotate(jig); c.translate(-can.x, -can.y); // on its edge
     const body = () => { c.beginPath(); c.moveTo(x - w - 0.04, y); c.ellipse(x, y, w + 0.04, 0.17, 0, Math.PI, 0, true); c.lineTo(x + w + 0.02, can.y - 0.06); c.ellipse(x, can.y - 0.06, w + 0.02, 0.1, 0, 0, Math.PI); c.closePath(); };
     body(); c.fillStyle = lin(c, x - w, 0, x + w, 0, '#9aa5a8', '#eef2f2', '#c2cbcd', '#818d91'); c.fill();
     c.save(); body(); c.clip(); c.beginPath(); c.moveTo(x - 1, y + 0.33); c.quadraticCurveTo(x, y + 0.5, x + 1, y + 0.33); c.lineTo(x + 1, can.y - 0.22); c.quadraticCurveTo(x, can.y - 0.05, x - 1, can.y - 0.22); c.closePath();

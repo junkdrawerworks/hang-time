@@ -90,6 +90,9 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #result p { margin: 3px 0 0; font-size: 15px; color: #4b4128; }
 #result .row { display: flex; gap: 4px; margin-top: 6px; }
 #result .w circle { stroke: #a08c57; } #result .w.has circle { stroke: #d39a12; }
+#result .pop { animation: pop .26s cubic-bezier(.3, 1.6, .5, 1) var(--wait); } #result .pop circle { animation: ring .01s var(--wait) backwards; }
+@keyframes pop { from { transform: scale(.2); } }
+@keyframes ring { from { stroke: #a08c57; stroke-width: 1.6; stroke-dasharray: 2.6 2.2; } }
 #result .go { display: grid; gap: 7px; }
 .big { position: relative; background: linear-gradient(180deg, #ffd765, var(--yellow) 45%, #f0ab18); color: var(--ink); font-family: var(--display); font-size: 16px; padding: 11px 16px; border-radius: 9px; box-shadow: inset 0 2px 0 rgba(255, 255, 255, .55), 0 3px 0 var(--yellow-deep); }
 .copy { width: 150px; font: 600 14px Barlow, sans-serif; padding: 9px 8px; border-radius: 8px; border: 2px solid var(--ink); background: #fff; color: var(--ink); user-select: text; -webkit-user-select: text; }

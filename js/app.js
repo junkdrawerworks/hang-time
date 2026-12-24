@@ -61,7 +61,7 @@ let phase = 'hang';       // 'hang', 'run', 'won'
 let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, acc = 0, rim = false;
 let loose = null;         // a ball that missed, bouncing itself out once the run is over
 let back = null;          // a tool that wouldn't go where it was let go, on its way back
-let jig = new Map(), canJig = 0, canV = 0, flying = [], rolled = 0, rolledOn = '';
+let jig = new Map(), canJig = 0, canV = 0, hop = 0, flying = [], rolled = 0, rolledOn = '';
 let dripping = false, nextDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
 let was = '';             // the wall as it was last kept, packed
@@ -162,7 +162,7 @@ function fitting(list, b, any) { // the ones that are in the drawer (any number 
   return on;
 }
 function reset() {
-  hush(); past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; loose = back = null; jig.clear(); flying = []; canJig = canV = 0;
+  hush(); past = []; ahead = []; older = null; sel = null; drag = null; justDragged = false; cv.classList.remove('held'); phase = 'hang'; world = null; ball = null; chalk = null; trail = []; loose = back = null; jig.clear(); flying = []; canJig = canV = hop = 0; clearTimeout(popping);
   dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   $('result').hidden = true;
   snd.quiet();
@@ -553,7 +553,7 @@ addEventListener('keydown', e => {
 let late = 0, due = 0; // due: how long until the step that's being worked out is heard
 function heard(kind, i, surface, speed, b) {
   if (kind === 'washer') { snd.washer(bits(b.got) - 1, due); show(() => flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 })); return; }
-  if (kind === 'in') { snd.landed(b.got === 7, due); show(() => { canV = 1.6 * Math.sign(b.vx || 1); }); return; }
+  if (kind === 'in') { snd.landed(b.got === 7, due); show(() => { canV = 2.6 * Math.sign(b.vx || 1); hop = 0.215; }); return; } // and it hops again, less, with the second rattle in snd.landed()
   if (speed < 0.9) { const v = Math.hypot(b.vx, b.vy); if (v > rolled) { rolled = v; rolledOn = surface; } return; }
   snd.hit(kind === 'ball' ? kind : surface, speed, i >= 0 ? world.tools[i] : null, i, due);
   if (i >= 0) knock(world.tools[i], speed);
@@ -645,6 +645,7 @@ function won(b) {
   phase = 'won'; older = null;
   lastGot = b.got;
   const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
+  const best = mode === 'board' ? save.got[id] : save.day[id]?.got, more = best !== undefined && bits(got) > bits(best) ? ` ${NUMBER[bits(got)]} washer${bits(got) > 1 ? 's' : ''}, up from ${NUMBER[bits(best)].toLowerCase().replace('no', 'none')}.` : '';
   const extras = got !== 7 && mode === 'board' && !save.met.washers && Object.values(save.got).every(g => g === 7); // the first time one is left up there
   if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; if (extras) save.met.washers = 1; }
   else {
@@ -656,14 +657,15 @@ function won(b) {
   if (!keeping) lost ||= 'say';
   const last = mode === 'board' && +id === BOARDS.length;
   const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
-  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (first ? ` First time: drop ${first}.` : '');
+  const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first ? ` First time: drop ${first}.` : ''));
   const late = mode === 'day' && id < today(); // it's gone midnight
-  const more = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
+  const next = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
   box.querySelector('h2').textContent = missing ? 'In the can.' : 'In the can, washers and all.';
-  box.querySelector('p').textContent = bitsOf + (last && !missing ? ' And that’s every board.' : more);
+  box.querySelector('p').textContent = bitsOf + (last && !missing ? ' And that’s every board.' : next);
   box.querySelector('.row').append(...washersRow(got));
+  show(() => popIn(box.querySelectorAll('.has')));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); }); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
   if (late && !missing) btn('Today’s board', 'plain', openDay);
@@ -672,7 +674,13 @@ function won(b) {
   box.hidden = false;
   main.focus({ preventScroll: true });
 }
-function again() { phase = 'hang'; $('result').hidden = true; dress(); }
+// The washers it caught turn up on the card one after another, each with its note.
+let popping = 0;
+function popIn(list, n = 0) {
+  if (!n) list.forEach((w, i) => { w.classList.add('pop'); w.style.setProperty('--wait', 0.3 + i * 0.12 + 's'); });
+  if (n < list.length) popping = setTimeout(() => { snd.washer(n); popIn(list, n + 1); }, n ? 120 : 300);
+}
+function again() { clearTimeout(popping); phase = 'hang'; $('result').hidden = true; dress(); }
 function streak() { // days running up to today, or to yesterday while today's is still to do
   let n = 0;
   for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { if (save.day[keyOf(d)]?.done) n++; else if (keyOf(d) !== today()) return n; }
@@ -757,8 +765,10 @@ function advance(dt) {
   }
   if (back) { if ((back.done += dt / 0.16) >= 1) back = null; else busy = true; }
   for (const [t, j] of jig) { const [pull, drag] = SPRING[j.on]; j.v += (-j.a * pull - j.v * drag) * dt; j.a += j.v * dt; if (Math.abs(j.a) + Math.abs(j.v) * 0.03 < 0.002) jig.delete(t); else busy = true; }
+  if (hop > 0 && (hop -= dt) <= 0) { hop = 0; canV += 1.3 * Math.sign(canV || 1); }
   canV += (-canJig * 700 - canV * 13) * dt; canJig += canV * dt;
   if (Math.abs(canJig) + Math.abs(canV) * 0.03 < 0.002) canJig = canV = 0; else busy = true;
+  if (hop) busy = true;
   for (const f of flying) f.t += dt;
   flying = flying.filter(f => f.t < 0.5);
   return busy || flying.length > 0;

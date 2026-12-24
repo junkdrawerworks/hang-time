@@ -620,6 +620,18 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
+// The card says when a run beats the best one before it, and the washers turn up on it one by one, each with its note, unless
+// the card has gone by then.
+{
+  const p = await visit({ at: 2, got: { 1: 7, 2: 1, 3: 3 }, drops: { 2: 3, 3: 1 }, won: { 2: 2 }, met: { wrench: 1, washers: 1 } }, { before: () => { window.notes = 0; const set = AudioParam.prototype.setValueAtTime; AudioParam.prototype.setValueAtTime = function (v, t) { if (v === 1318.5 || v === 1568 || v === 2093) notes++; return set.call(this, v, t); }; } });
+  const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n), line = () => p.locator('#result p').innerText(), won = async () => { await p.evaluate(() => { hangTime.hang(hangTime.state.board.sol); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 }); return p.evaluate(() => { notes = 0; return document.querySelectorAll('#result .pop').length; }); };
+  await p.tap('#wall', { position: { x: 5, y: 60 } });
+  await spoil(1); assert.equal(await won(), 2); assert.equal(await line(), 'Drop 4. Two washers, up from one. One washer still up there.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 2);
+  await p.evaluate(() => hangTime.openBoard(2)); assert.equal(await won(), 3); assert.equal(await line(), 'Drop 5. Three washers, up from two.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 3);
+  await won(); assert.equal(await line(), 'Drop 6. First time: drop 2.', 'as good as it was'); await p.evaluate(() => hangTime.openBoard(3)); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 0, 'gone before they came');
+  await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await won(), 0); await p.context().close();
+}
+
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {
