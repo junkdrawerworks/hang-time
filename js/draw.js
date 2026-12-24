@@ -222,6 +222,19 @@ export class Painter {
       if (t.k === 'wrench' || t.k === 'saw' || t.k === 'hammer') { const [dx, dy] = RING[t.r ?? 0]; if (t.k !== 'hammer' || !this.loose) this.hook(x + dx, y + dy); }
     }
   }
+  // The one in somebody's hand goes on a canvas of its own, just big enough, at the wall's scale. Answers where its hook
+  // is on there, in CSS pixels.
+  inHand(cv, t, bad) {
+    const [x0, y0, x1, y1] = BOX[t.k], [ux, uy] = heading(t), m = t.f ? -1 : 1, xs = [], ys = [], wall = this.c, dpr = this.k / this.cell;
+    for (const x of [x0, x1]) for (const y of [y0, y1]) { xs.push(x * ux - y * m * uy); ys.push(x * uy + y * m * ux); }
+    const left = Math.min(...xs) - 0.3, top = Math.min(...ys) - 0.3; // and more at the other sides, for its shadow
+    cv.width = Math.ceil((Math.max(...xs) + 0.7 - left) * this.k); cv.height = Math.ceil((Math.max(...ys) + 0.8 - top) * this.k);
+    cv.style.width = cv.width / dpr + 'px'; cv.style.height = cv.height / dpr + 'px';
+    this.c = cv.getContext('2d'); this.c.setTransform(this.k, 0, 0, this.k, -left * this.k, -top * this.k);
+    this.tool(t, { x: 0, y: 0, lift: 0.14, hooks: false, bad });
+    this.c = wall;
+    return [-left * this.cell, -top * this.cell];
+  }
   hook(x, y) {
     const c = this.c; c.lineCap = 'round';
     c.beginPath(); c.moveTo(x, y - 0.02); c.lineTo(x, y + 0.13); c.strokeStyle = 'rgba(12,30,28,.5)'; c.lineWidth = 0.17; c.stroke();

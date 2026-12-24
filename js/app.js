@@ -250,7 +250,7 @@ function dress() { // everything outside the canvas
     drawer.scrollLeft = 0;
   }
   for (const b of drawer.children) {
-    const n = mode === 'free' ? 1 : left(b.dataset.k), name = NAME[b.dataset.k];
+    const n = mode === 'free' ? 1 : left(b.dataset.k) - !!(drag?.fresh && drag.t.k === b.dataset.k), name = NAME[b.dataset.k];
     b.classList.toggle('out', n < 1);
     b.querySelector('i')?.remove();
     if (n > 1) { const i = document.createElement('i'); i.textContent = n; b.append(i); }
@@ -416,7 +416,7 @@ cv.addEventListener('pointerdown', e => {
   }
   if (!t) { if (sel) { sel = null; dress(); } return; }
   halt();
-  drag = { t, had: sel === t, from: { c: t.c, row: t.row }, dx: x - t.c - 0.5, dy: y - t.row - 0.5, fx: t.c + 0.5, fy: t.row + 0.5, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false };
+  drag = { t, had: sel === t, from: { c: t.c, row: t.row }, dx: x - t.c - 0.5, dy: y - t.row - 0.5, fx: t.c + 0.5, fy: t.row + 0.5, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false, touch, far: 0 };
   sel = t;
   hold(e); dress();
 });
@@ -451,15 +451,22 @@ addEventListener('pointermove', e => {
     dress();
   }
   if (drag.t) {
-    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
+    if (!drag.fresh) {
+      const far = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+      if (!drag.moved && far < 6) return;
+      drag.far = Math.max(drag.far, Math.min(1, far / 40));
+    }
     drag.moved = true;
-    drag.fx = x - drag.dx; drag.fy = y - drag.dy;
+    // From the drawer a tool is held a hole and a half above the finger, to be seen. One that's up already rises to there
+    // as it's pulled away.
+    drag.fx = x - drag.dx; drag.fy = y - drag.dy - (drag.touch && !drag.fresh ? 1.5 * drag.far * drag.far * (3 - 2 * drag.far) : 0);
     drag.out = e.clientY > $('chest').getBoundingClientRect().top + 30 && !wideLayout.matches || x < -1.4 || x > W + 1.4;
     drag.t.c = Math.min(COLS - 1, Math.max(0, Math.round(drag.fx - 0.5))); drag.t.row = Math.min(ROWS - 1, Math.max(0, Math.round(drag.fy - 0.5)));
     drag.no = fits(drag.t);
     // At the edges a long tool can be several holes from where it fits: it slides in from the frame to there.
     const onWall = x > VIEW.x && x < VIEW.x + VIEW.w && y > VIEW.y && y < VIEW.y + VIEW.h;
     drag.to = landing(drag.t, drag.fx, drag.fy, drag.fresh || learning(), drag.no, onWall && (drag.no === 'off' || drag.no === 'hook') ? 5 : undefined);
+    drag.bad = !drag.to && onWall; // red: it can't go there
   } else if (drag.swing) {
     if (!drag.going && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
     drag.going = true;
@@ -743,7 +750,19 @@ function paint(time) {
   for (const b of balls) if (inside(b)) p.ball(b.x, b.y, b.a, false);
   p.canFront(can, canJig);
   for (const b of balls) if (!inside(b)) p.ball(b.x, b.y, b.a, true, mode === 'free' && b.end ? 1 - Math.max(0, world.t - b.end - 0.7) / 0.4 : 1);
-  if (drag?.t && drag.moved) p.tool(drag.t, { x: drag.fx, y: drag.fy, lift: 0.14, hooks: false, alpha: drag.out ? 0.55 : 0.96, bad: !drag.to && !drag.out });
+  carry();
+}
+// What's in the hand has a canvas of its own above everything, so it shows from the moment it leaves the drawer and the
+// frame doesn't cut it off. There's something on it only while a tool is being dragged.
+function carry() {
+  const hand = $('hand');
+  hand.hidden = !(drag?.t && drag.moved);
+  if (hand.hidden) return;
+  const look = painter.k + (drag.bad ? 'bad' : ''); // drawn again if that turns, or the wall's size changes
+  if (drag.drawn !== look) { drag.hook = painter.inHand(hand, drag.t, drag.bad); drag.drawn = look; }
+  const r = cv.getBoundingClientRect(), [x, y] = drag.hook;
+  hand.style.transform = `translate(${r.left + (drag.fx - VIEW.x) * painter.cell - x}px, ${r.top + (drag.fy - VIEW.y) * painter.cell - y}px)`;
+  hand.style.opacity = drag.out || (!drag.to && !drag.bad) ? 0.55 : 0.96; // faint where letting go puts it away
 }
 function handle(x, y, t) {
   const c = painter.c, [ux, uy] = heading(t);
@@ -836,6 +855,7 @@ function fit() {
 }
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);
+for (const turned of [wideLayout, matchMedia('(orientation: portrait)')]) turned.addEventListener('change', callOff);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } else lookedAt(); });
 addEventListener('pageshow', lookedAt); addEventListener('focus', lookedAt);
 function lookedAt() { catchUp(); newDay(); }
@@ -854,5 +874,5 @@ Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.font
 fit();
 
 // For the tests and the screenshots.
-window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk, older, steps: [past.length, ahead.length] }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
+window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk, older, steps: [past.length, ahead.length], held: !!drag }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
 if (location.protocol === 'https:' || location.hostname === 'localhost') { try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch { /* a framed copy: no offline there */ } }

@@ -255,10 +255,11 @@ for (const before of [() => { Storage.prototype.setItem = () => { throw new DOME
   for (const [dx, dy] of [[0, 0], [1.1, 0.9], [-1, 1]]) { await p.evaluate(() => hangTime.hang([])); await drag(await tile(), await spot(mx + dx, my + dy + 1.5)); assert.deepEqual(await up(), [line], `let go ${dx}, ${dy} off`); }
   // From further off it goes where it was put, at its own swing.
   await p.evaluate(() => hangTime.openBoard(3)); await p.evaluate(() => hangTime.hang([])); await drag(await tile(), await spot(mx, my + 4.5)); assert.notDeepEqual(await up(), [line]);
-  // One that's up already can be tried a hole over. On the outline's own hole it takes the swing.
-  await p.evaluate(l => hangTime.hang([{ ...l, row: l.row + 3 }]), line); const grab = async t => spot(...middleOfWrench(t));
-  let [t] = await up(); await drag(await grab(t), await spot(middleOfWrench(line)[0], middleOfWrench(line)[1] + 1)); [t] = await up(); assert.deepEqual([t.c, t.row, t.r], [line.c, line.row + 1, line.r]);
-  await p.evaluate(l => hangTime.hang([{ ...l, row: l.row + 1, r: (l.r + 23) % 24 }]), line); [t] = await up(); const [gx, gy] = middleOfWrench(t); await drag(await spot(gx, gy), await spot(gx, gy - 1)); assert.deepEqual(await up(), [line]);
+  // One that's up already can be tried a hole over. On the outline's own hole it takes the swing. (It rises a hole and a
+  // half above the finger as it's pulled away.)
+  await p.evaluate(l => hangTime.hang([{ ...l, row: l.row + 5 }]), line); const grab = async t => spot(...middleOfWrench(t));
+  let [t] = await up(); await drag(await grab(t), await spot(middleOfWrench(line)[0], middleOfWrench(line)[1] + 1 + 1.5)); [t] = await up(); assert.deepEqual([t.c, t.row, t.r], [line.c, line.row + 1, line.r]);
+  await p.evaluate(l => hangTime.hang([{ ...l, row: l.row + 4, r: (l.r + 23) % 24 }]), line); [t] = await up(); const [gx, gy] = middleOfWrench(t); await drag(await spot(gx, gy), await spot(gx, gy - 4 + 1.5)); assert.deepEqual(await up(), [line]);
   // A tap in the drawer hangs it there too, and so does Enter.
   await p.evaluate(() => hangTime.hang([])); await p.tap('#drawer button'); assert.deepEqual(await up(), [line]);
   await p.evaluate(() => hangTime.hang([])); await p.focus('#drawer button'); await p.keyboard.press('Enter'); assert.deepEqual(await up(), [line]);
@@ -633,6 +634,40 @@ await page.tap('#drip');
   }
   await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 2, row: 5, r: 0, f: 0 }, { k: 'tape', c: 7, row: 5, r: 0, f: 0 }])); await hand.tap(...await hand.at(4, 5.5)); assert.equal(await now(), 'wrench,0,0');
   await hand.tap(...await hand.at(6.65, 5.5)); assert.equal(await now(), 'wrench,0,0', 'the handle'); await hand.tap(...await hand.at(7.3, 5.5)); assert.equal(await now(), 'tape,0,0', 'the tape beside it');
+  await p.context().close();
+}
+
+// The tool in the hand is in sight the whole way, over the drawer and past the frame, with its place in the drawer empty
+// meanwhile. However a drag ends, and however many there have been, nothing of it stays behind.
+{
+  const p = await visit({ at: 'free', met: { free: 1, wrench: 1, saw: 1 } }), hand = await finger(p); await p.setViewportSize({ width: 390, height: 844 });
+  const held = () => p.evaluate(() => { const h = document.getElementById('hand'), r = h.getBoundingClientRect(); return h.hidden ? null : { x: r.x + r.width / 2, y: r.y + r.height / 2, faint: +h.style.opacity < 0.9 }; });
+  await p.evaluate(() => hangTime.openBoard(9)); const [tx, ty] = await hand.middle('#drawer button');
+  await hand.reach([tx, ty], [tx + 5, ty - 60]); await redrawn(p); let h = await held(); assert.ok(h && Math.abs(h.x - tx - 5) < 40 && h.y < ty - 80, `clear of the finger: ${JSON.stringify(h)}`); assert.equal(await p.locator('#drawer button.out').count(), 1, 'its place is empty');
+  await hand.send('touchCancel'); await redrawn(p); assert.deepEqual([await held(), await p.locator('#drawer button.out').count()], [null, 0]);
+  // One that's up is under the finger at first, and rises clear of it as it's pulled away.
+  await p.evaluate(() => { hangTime.openFree(); hangTime.hang([{ k: 'tape', c: 5, row: 9, r: 0, f: 0 }]); }); const [x, y] = await hand.at(5.5, 9.5), hole = (await hand.at(6.5, 9.5))[0] - x, above = [];
+  await hand.send('touchStart', x, y); for (const d of [7, 20, 45, 80, 45]) { await hand.send('touchMove', x + d, y); await redrawn(p); above.push((y - (await held()).y) / hole); }
+  await hand.send('touchCancel'); assert.ok(above[0] < 0.3 && above[1] > above[0] && above[2] > above[1] && Math.abs(above[2] - above[3]) < 0.05 && Math.abs(above[4] - above[3]) < 0.05 && above[3] - above[0] > 1.2, JSON.stringify(above));
+  // A hundred of every kind.
+  const ends = {
+    let: async () => { await p.waitForTimeout(20); await hand.send('touchEnd'); }, cancelled: () => hand.send('touchCancel'), esc: async () => { await p.keyboard.press('Escape'); await hand.send('touchEnd'); },
+    turned: async () => { await p.setViewportSize({ width: 844, height: 390 }); await p.setViewportSize({ width: 390, height: 844 }); await redrawn(p); await hand.send('touchEnd'); },
+    list: async () => { await p.evaluate(() => document.getElementById('menu').click()); assert.equal(await p.isVisible('#sheet'), false, 'nothing else can be pressed'); await hand.send('touchEnd'); },
+    link: async () => { await follow(p, wallLink('5.5|9,16.2|||t4720,m8300|')); await hand.send('touchEnd'); await p.evaluate(() => hangTime.openFree()); }, board: async () => { await p.evaluate(() => hangTime.openBoard(5)); await hand.send('touchEnd'); await p.evaluate(() => hangTime.openFree()); },
+  }, names = Object.keys(ends);
+  for (let i = 0; i < 100; i++) {
+    const how = names[i % names.length], from = i % 5, dy = (i * 37) % 9;
+    await p.evaluate(() => { hangTime.hang([{ k: 'wrench', c: 3, row: 7, r: 0, f: 0 }, { k: 'tape', c: 8, row: 4, r: 0, f: 0 }]); });
+    if (from === 3) await hand.tap(...await hand.at(5, 7.5)); // select it, and take it by the handle
+    const start = [() => hand.middle('#drawer button'), () => hand.at(5, 7.5), () => hand.at(8.5, 4.5), () => hand.at(3.5 + 4.1, 7.5), () => hand.at(i % 2 ? 9 : 3.5, i % 2 ? 15.5 : -0.8)][from];
+    await hand.reach(await start(), i % 11 === 10 ? await hand.middle('#drop') : await hand.at((i * 7) % 12, from === 4 ? (i % 2 ? 15.5 : -0.8) : 3 + dy), 4);
+    if (from < 3 && i % 11 !== 10) assert.equal(await p.evaluate(() => hangTime.state.held), true, `drag ${i}`);
+    await ends[how](); await redrawn(p);
+    const s = await p.evaluate(() => { const s = hangTime.state; return { held: s.held, hand: document.getElementById('hand').hidden, wall: document.getElementById('wall').className, out: document.querySelectorAll('#drawer .out').length, ghost: !!s.sel && !s.up.includes(s.sel), grip: document.getElementById('grip').hidden === !s.sel, wall2: s.save[s.id] !== undefined, off: s.up.some(t => t.c !== Math.round(t.c) || t.c < 0 || t.c > 11 || t.row < 0 || t.row > 14) }; });
+    assert.deepEqual(s, { held: false, hand: true, wall: '', out: 0, ghost: false, grip: true, wall2: true, off: false }, `drag ${i}, ${how}`);
+    if (['cancelled', 'esc', 'turned'].includes(how)) assert.deepEqual(await p.evaluate(() => hangTime.state.up.map(t => [t.k, t.c, t.row, t.r].join())), ['wrench,3,7,0', 'tape,8,4,0'], `drag ${i} put back`);
+  }
   await p.context().close();
 }
 

@@ -46,6 +46,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #stage { display: grid; place-items: center; min-height: 0; padding: 0 var(--side); overflow: hidden; }
 #wall { display: block; touch-action: none; border-radius: 6px; box-shadow: 0 6px 18px rgba(40, 4, 0, .45); cursor: default; }
 #wall.over { cursor: grab; } #wall.held { cursor: grabbing; }
+#hand { position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none; will-change: transform; } /* the tool being dragged */
 
 #chest { position: relative; width: 100%; max-width: 640px; margin: 0 auto; padding: 0 10px 10px; }
 #strip { position: relative; z-index: 1; min-height: 46px; display: flex; gap: 10px; align-items: center; padding: 2px 4px; }
