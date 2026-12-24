@@ -959,6 +959,10 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.click('#share'); await p.waitForTimeout(2000);
   assert.equal(await p.locator('#share').innerText(), 'Share');
   assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^A wall I hung in Hang Time:\nhttps:\/\/hang-time\.junkdrawer\.works\/#w=/);
+  // Where copying isn't allowed the link stands there to be copied by hand, and the game goes on around it.
+  await p.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); }); await p.click('#share'); assert.match(await p.locator('.copy').inputValue(), /#w=/);
+  await p.keyboard.press(']'); await p.keyboard.press('Escape'); await p.evaluate(() => hangTime.openBoard(1)); assert.deepEqual(await p.evaluate(() => [hangTime.state.id, document.getElementById('where').textContent]), ['1', 'Board 1']);
+  await p.evaluate(() => hangTime.openFree()); assert.equal(await p.locator('#share').innerText(), 'Share');
   await p.context().close();
 }
 

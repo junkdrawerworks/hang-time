@@ -120,7 +120,7 @@ function hush() { clearTimeout(telling); telling = 0; strip(); }
 const newHere = () => mode === 'free' && !save.met.free && !save.free;
 function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1; keep(); strip(); } }
 function strip() {
-  $('first').hidden = !newHere(); for (const k of ['#beat', '#share', '#clear']) $('loose').querySelector(k).closest('#loose > *').hidden = newHere();
+  for (const e of $('loose').children) if (e.id !== 'drip') e.hidden = e.id === 'first' ? !newHere() : newHere(); // whatever is there: a box to copy from can stand in for Share
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
