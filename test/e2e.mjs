@@ -626,10 +626,28 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   const p = await visit({ at: 2, got: { 1: 7, 2: 1, 3: 3 }, drops: { 2: 3, 3: 1 }, won: { 2: 2 }, met: { wrench: 1, washers: 1 } }, { before: () => { window.notes = 0; const set = AudioParam.prototype.setValueAtTime; AudioParam.prototype.setValueAtTime = function (v, t) { if (v === 1318.5 || v === 1568 || v === 2093) notes++; return set.call(this, v, t); }; } });
   const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n), line = () => p.locator('#result p').innerText(), won = async () => { await p.evaluate(() => { hangTime.hang(hangTime.state.board.sol); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 }); return p.evaluate(() => { notes = 0; return document.querySelectorAll('#result .pop').length; }); };
   await p.tap('#wall', { position: { x: 5, y: 60 } });
-  await spoil(1); assert.equal(await won(), 2); assert.equal(await line(), 'Drop 4. Two washers, up from one. One washer still up there.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 2);
+  await spoil(1); assert.equal(await won(), 2); assert.equal(await line(), 'Drop 4. Two washers, up from one.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 2);
   await p.evaluate(() => hangTime.openBoard(2)); assert.equal(await won(), 3); assert.equal(await line(), 'Drop 5. Three washers, up from two.'); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 3);
   await won(); assert.equal(await line(), 'Drop 6. First time: drop 2.', 'as good as it was'); await p.evaluate(() => hangTime.openBoard(3)); await p.waitForTimeout(700); assert.equal(await p.evaluate(() => notes), 0, 'gone before they came');
   await p.emulateMedia({ reducedMotion: 'reduce' }); assert.equal(await won(), 0); await p.context().close();
+}
+
+// The last board missing from a chapter gets a line of its own, once, and a button to the next chapter with something left in
+// it. So do the last of them all and the last washer, whichever board they are on, and nothing says "every board" until it is.
+{
+  const p = await visit({ at: 1, day: { x: {} }, met: { wrench: 1, washers: 1 } }), upTo = (n, but = {}) => ({ ...Object.fromEntries([...Array(n).keys()].map(i => [i + 1, 7])), ...but });
+  const card = async (n, got) => { await p.evaluate(([n, got]) => { if (got) hangTime.state.save.got = got; delete hangTime.state.save.won[n]; hangTime.state.save.drops[n] = 0; hangTime.openBoard(n); }, [n, got]); await win(p); return p.evaluate(() => [...document.querySelectorAll('#result h2, #result p, #result .big')].map(e => e.textContent)); };
+  const go = async () => { await p.tap('#result .big'); return p.evaluate(() => document.getElementById('sheet').hidden ? hangTime.state.id : 'list'); };
+  assert.deepEqual(await card(5, upTo(8, { 5: undefined, 3: 1, 9: 3, 10: 3 })), ['That’s the wrenches.', 'First drop. 8 boards, 22 of 24 washers.', 'On to the handsaw'], 'not on the chapter’s last board'); assert.equal(await go(), '11', 'the first one there that isn’t done');
+  assert.deepEqual(await card(5), ['In the can, washers and all.', 'First drop.', 'Next board'], 'only once');
+  assert.deepEqual(await card(80, upTo(79, { 28: undefined })), ['That’s the whole shop.', 'First drop. All 14 boards, all 42 washers.', 'Back to the tape']); assert.equal(await go(), '28');
+  assert.deepEqual(await card(80, { 1: 7 }), ['In the can, washers and all.', 'First drop.', 'All boards'], 'with 78 still to do'); assert.equal(await go(), 'list'); await p.tap('.close');
+  assert.deepEqual(await card(34, upTo(80, { 34: undefined, 2: 3 })), ['That’s every board.', 'First drop. 80 boards, 239 of 240 washers.', 'All boards']);
+  assert.deepEqual(await card(2), ['That’s every washer.', 'First drop. Three washers, up from two. All 80 boards, all 240 washers.', 'All boards']);
+  // The list counts them.
+  const list = async got => { await p.evaluate(g => { hangTime.state.save.got = g; hangTime.openBoard(1); }, got); await p.tap('#menu'); const t = await p.locator('.tally, .wall h2:has(small)').allInnerTexts(); await p.tap('.close'); return t.map(x => x.replace(/\s+/g, ' ')); };
+  assert.deepEqual(await list(upTo(8, { 3: 1, 9: 0 })), ['9 of 80 boards, 22 washers', 'Wrenches 8 of 8, 22 washers', 'Handsaw 1 of 8, 0 washers']); assert.deepEqual(await list({}), [], 'nothing to count yet');
+  await p.context().close();
 }
 
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
@@ -743,13 +761,24 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
     await p.evaluate(() => document.querySelector('#drawer button').click()); assert.equal(await p.isVisible('#grip'), true); assert.deepEqual(await buttons(), [], size + ', selected');
     await p.evaluate(() => hangTime.openFree()); assert.deepEqual(await buttons(), [], size + ', Free hang');
   }
-  await p.evaluate(() => { delete hangTime.state.save.got[1]; hangTime.openBoard(1); hangTime.state.board.washers.splice(0, 2, [11.5, 0.5], [11.5, 0.5]); }); await win(p); assert.equal(await p.locator('#tray').evaluate(e => e.inert), true);
-  for (const [head, words] of [['In the can.', 'First drop. Two washers still up there. They’re extras.'], ['In the can, washers and all.', 'First drop. And that’s every board.']]) for (const [width, height] of sizes) {
-    const size = `${width} by ${height}`; await p.setViewportSize({ width, height }); await redrawn(p);
-    if (words.includes('every')) await p.evaluate(([h, w]) => { document.querySelector('#result h2').textContent = h; document.querySelector('#result p').textContent = w; }, [head, words]); else assert.deepEqual([await p.locator('#result h2').textContent(), await p.locator('#result p').textContent()], [head, words]);
-    assert.deepEqual(await buttons(), [], size + ', the card');
-    const card = await p.evaluate(() => { const r = document.getElementById('result'), b = r.getBoundingClientRect(), w = document.getElementById('wall').getBoundingClientRect(); return { spills: r.scrollHeight - r.clientHeight, over: b.left < w.right ? (w.bottom - b.top) / (w.width / 12.84) : 0 }; });
-    assert.ok(card.spills <= 0 && card.over < 0.7, `the card at ${size}: ${JSON.stringify(card)}`); // the bench is 0.62 of a hole
+  // The longest things the card has to say, with two washers missed: the first time any is, a better run than before, the
+  // end of the first chapter and of the second, and every board.
+  const upTo = (n, but = {}) => ({ ...Object.fromEntries([...Array(n).keys()].map(i => [i + 1, 7])), ...but });
+  for (const [n, got, drops, day, heading, words, button] of [
+    [1, {}, 0, {}, 'In the can.', 'First drop. Two washers still up there. They’re extras.', 'Next board'],
+    [9, { 1: 3, 9: 0 }, 41, {}, 'In the can.', 'Drop 42. One washer, up from none.', 'Next board'],
+    [8, upTo(7), 41, {}, 'That’s the wrenches.', '8 boards, 22 of 24 washers. Today’s board is in the list too, a new one every day.', 'On to the handsaw'],
+    [16, upTo(15), 41, { x: {} }, 'That’s the handsaw.', 'Drop 42. 8 boards, 22 of 24 washers.', 'On to the elbow'],
+    [80, upTo(79), 41, {}, 'That’s every board.', 'Drop 42. 80 boards, 238 of 240 washers.', 'All boards'],
+  ]) {
+    await p.evaluate(([n, got, drops, day]) => { const s = hangTime.state.save; Object.assign(s, { got, day }); s.drops[n] = drops; delete s.met.washers; hangTime.openBoard(n); hangTime.state.board.washers.splice(1, 2, [11.5, 0.5], [11.5, 0.5]); }, [n, got, drops, day]); await win(p); assert.equal(await p.locator('#tray').evaluate(e => e.inert), true);
+    assert.deepEqual([await p.locator('#result h2').textContent(), await p.locator('#result p').textContent(), await p.locator('#result .big').textContent()], [heading, words, button]);
+    for (const [width, height] of sizes) {
+      const size = `${width} by ${height}, board ${n}`; await p.setViewportSize({ width, height }); await redrawn(p);
+      assert.deepEqual(await buttons(), [], size);
+      const card = await p.evaluate(() => { const r = document.getElementById('result'), b = r.getBoundingClientRect(), w = document.getElementById('wall').getBoundingClientRect(); return { spills: r.scrollHeight - r.clientHeight, over: b.left < w.right ? (w.bottom - b.top) / (w.width / 12.84) : 0 }; });
+      assert.ok(card.spills <= 0 && card.over < 0.7, `the card at ${size}: ${JSON.stringify(card)}`); // the bench is 0.62 of a hole
+    }
   }
   await p.context().close();
 }

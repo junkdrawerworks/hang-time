@@ -93,11 +93,15 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #result .pop { animation: pop .26s cubic-bezier(.3, 1.6, .5, 1) var(--wait); } #result .pop circle { animation: ring .01s var(--wait) backwards; }
 @keyframes pop { from { transform: scale(.2); } }
 @keyframes ring { from { stroke: #a08c57; stroke-width: 1.6; stroke-dasharray: 2.6 2.2; } }
-#result .go { display: grid; gap: 7px; }
+#result .go { display: grid; gap: 7px; max-width: 164px; }
 .big { position: relative; background: linear-gradient(180deg, #ffd765, var(--yellow) 45%, #f0ab18); color: var(--ink); font-family: var(--display); font-size: 16px; padding: 11px 16px; border-radius: 9px; box-shadow: inset 0 2px 0 rgba(255, 255, 255, .55), 0 3px 0 var(--yellow-deep); }
 .copy { width: 150px; font: 600 14px Barlow, sans-serif; padding: 9px 8px; border-radius: 8px; border: 2px solid var(--ink); background: #fff; color: var(--ink); user-select: text; -webkit-user-select: text; }
 .plain { position: relative; padding: 8px 11px; border-radius: 9px; border: 2px solid currentColor; font-weight: 700; white-space: nowrap; }
 .plain::after { inset: -4px; } /* measured from inside its border */
+
+/* With more to say than usual: the washers beside the heading, the words right across, and the buttons side by side. */
+#result.long { grid-template-columns: 1fr; gap: 8px; } #result.long .go { grid-template-columns: auto auto; max-width: none; }
+#result.long > :first-child { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center; } #result.long h2 { grid-column: 1; } #result.long .row { grid-area: 1 / 2; margin: 0; } #result.long p { grid-column: 1 / 3; }
 
 /* The boards, as hang tags on a wall of their own. */
 #sheet { position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: calc(74px + env(safe-area-inset-top)); background: #5b978d radial-gradient(circle at 14px 14px, #173a36 2.6px, transparent 3.2px) 0 0 / 28px 28px; color: var(--teal-deep); }
@@ -115,6 +119,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .note { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; justify-content: space-between; }
 .wall.note p { margin: 0 2px; } .note button { position: relative; font-weight: 700; font-size: 15px; color: #fff6dc; text-decoration: underline; text-underline-offset: 3px; margin: 4px 2px; }
 .note button::after { content: ''; position: absolute; inset: -11px; }
+.tally { margin: -6px 0 8px; font: 700 14.5px/18px Barlow, sans-serif; color: #fff6dc; background: rgba(23, 58, 54, .82); width: fit-content; border-radius: 6px; padding: 1px 9px; }
 .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .card { background: #fbf2d9; border-radius: 10px; padding: 13px 15px 14px; text-align: left; box-shadow: 0 4px 10px rgba(6, 34, 31, .4); display: flex; flex-direction: column; width: 100%; }
 .card:hover { background: #fffaea; }
@@ -122,6 +127,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .card span { font-size: 15px; color: #3d4a40; }
 .wall { margin: 0 0 18px; background: rgba(23, 58, 54, .82); border-radius: 12px; padding: 12px 12px 14px; }
 .wall h2 { margin: 0 2px 2px; font: 400 17px/1.2 var(--display); color: #fff6dc; }
+.wall h2 small { float: right; margin-left: 10px; font: 600 14.5px/1.4 Barlow, sans-serif; color: #cfe5de; }
 .wall p { margin: 0 2px 11px; font-size: 14.5px; font-weight: 500; color: #cfe5de; max-width: 60ch; }
 .wall .told { color: #ffd35c; font-weight: 600; }
 .tags { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
@@ -160,7 +166,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
   #drop { flex: 0 0 68px; font-size: 26px; }
   #chest.won #strip, #chest.won #tray { visibility: hidden; } /* the card isn't as tall as they are */
   #result { inset: 0 0 auto; min-height: 0; grid-template-columns: 1fr; padding: 18px; gap: 14px; }
-  #result h2 { font-size: 25px; } #result .go { grid-auto-flow: column; justify-content: start; }
+  #result h2 { font-size: 25px; } #result .go { grid-auto-flow: column; justify-content: start; max-width: none; }
 }
 @media (min-width: 620px) and (min-aspect-ratio: 11/10) and (max-height: 520px), (min-width: 540px) and (max-height: 400px) { /* a phone on its side */
   header { padding: 6px 0 0; } #stage { padding: 6px 0; } #chest { gap: 6px; padding-bottom: 8px; } #strip { min-height: 44px; } #say { font-size: 15px; }
@@ -172,9 +178,9 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
   #drawer canvas { width: 49px !important; height: 40px !important; }
   .round { width: 36px; height: 36px; } .round::after { inset: -4px -3px; }
   /* The card lies over the chest and leaves the can in sight: the washers beside the words, the buttons side by side. */
-  #result { grid-template-columns: 1fr; padding: 9px 14px 11px; gap: 8px; } #result h2 { font-size: 17px; }
-  #result > :first-child { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; } #result h2 { grid-column: 1 / 3; } #result .row { margin: 0; }
-  #result p { line-height: 1.25; } #result .go { grid-template-columns: 1fr 1fr; } .big { padding: 9px 8px; font-size: 15px; }
+  #result { grid-template-columns: 1fr; padding: 8px 14px 10px; gap: 6px; } #result h2 { font-size: 17px; }
+  #result > :first-child { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; } #result h2 { grid-column: 1 / 3; } #result .row { margin: 0; } #result.long h2 { font-size: 16px; } #result.long p { font-size: 13.5px; }
+  #result p { font-size: 14.5px; line-height: 1.2; } #result .go { grid-template-columns: auto auto; max-width: none; } .big { padding: 9px 8px; font-size: 15px; }
 }
 /* The tag, the washers and three buttons in 306 px: a small phone, or a narrow chest beside the board. */
 @media (max-width: 359px), (min-width: 620px) and (max-width: 1062px) and (min-aspect-ratio: 11/10), (min-width: 540px) and (max-height: 400px) {

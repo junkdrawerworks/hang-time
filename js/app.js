@@ -75,6 +75,13 @@ const today = () => keyOf(new Date());
 const dayNo = key => Math.round((Date.parse(key + 'T00:00Z') - Date.parse(DAY_ONE + 'T00:00Z')) / 864e5);
 const dayName = (key, long) => new Date(key + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
 const chapterOf = n => CHAPTERS.find(c => n >= c.from && n <= c.to);
+const theChapter = c => 'the ' + c.name.toLowerCase().replace(/^the /, ''); // as it goes in a sentence
+const isDone = n => save.got[n] !== undefined;
+function tally({ from, to } = { from: 1, to: BOARDS.length }) { // how many of those are done, and with how many washers
+  let done = 0, washers = 0;
+  for (let n = from; n <= to; n++) if (isDone(n)) { done++; washers += bits(save.got[n]); }
+  return { done, washers, of: to - from + 1 };
+}
 const furthest = () => Math.max(0, ...Object.keys(save.got).filter(k => /^\d+$/.test(k)).map(Number));
 const lastBoard = () => Math.min(BOARDS.length, save.last ?? furthest() + 1); // the numbered one to go back to
 const isOpen = n => n <= furthest() + 3 || CHAPTERS.some(c => c.from === n);
@@ -646,31 +653,38 @@ function won(b) {
   lastGot = b.got;
   const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
   const best = mode === 'board' ? save.got[id] : save.day[id]?.got, more = best !== undefined && bits(got) > bits(best) ? ` ${NUMBER[bits(got)]} washer${bits(got) > 1 ? 's' : ''}, up from ${NUMBER[bits(best)].toLowerCase().replace('no', 'none')}.` : '';
-  const extras = got !== 7 && mode === 'board' && !save.met.washers && Object.values(save.got).every(g => g === 7); // the first time one is left up there
-  if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; if (extras) save.met.washers = 1; }
+  const firstTime = mode === 'board' && !isDone(id), had = tally().washers, clean = Object.values(save.got).every(g => g === 7);
+  if (mode === 'board') { firstWin(save, id); if (firstTime || bits(got) > bits(best)) save.got[id] = got; }
   else {
     const d = save.day[id] ?? {};
     save.day[id] = { ...d, done: true, drops: d.drops ?? n };
     if (d.got === undefined || bits(got) > bits(d.got)) Object.assign(save.day[id], { got, best: n, lines: save.lines[id] ?? 0 });
   }
+  // The last board missing from a chapter, the last of them all, and the last washer each get a line of their own, once.
+  const all = tally(), here = mode === 'board' && chapterOf(+id), part = here && tally(here), everyBoard = firstTime && all.done === all.of, everyWasher = all.washers > had && all.washers === 3 * all.of;
+  const chapter = firstTime && part.done === part.of && !everyBoard, on = chapter && [...CHAPTERS.filter(c => c.from > here.to), ...CHAPTERS].find(c => tally(c).done < tally(c).of);
+  const score = ({ washers, of }) => washers === 3 * of ? `All ${of} boards, all ${3 * of} washers.` : `${of} boards, ${washers} of ${3 * of} washers.`;
+  const ending = everyBoard ? ['That’s every board.', score(all)] : everyWasher ? ['That’s every washer.', score(all)] : chapter && [`That’s ${theChapter(here)}.`, score(part), here === CHAPTERS[0] && !Object.keys(save.day).length ? 'Today’s board is in the list too, a new one every day.' : ''];
+  const missing = 3 - bits(got), extras = missing && !ending && mode === 'board' && !save.met.washers && clean; // the first time one is left up there
+  if (extras) save.met.washers = 1;
   keep(); dress();
   if (!keeping) lost ||= 'say';
-  const last = mode === 'board' && +id === BOARDS.length;
-  const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
+  const run = mode === 'day' ? streak() : 0;
   const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first ? ` First time: drop ${first}.` : ''));
   const late = mode === 'day' && id < today(); // it's gone midnight
-  const next = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
+  const next = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
-  box.querySelector('h2').textContent = missing ? 'In the can.' : 'In the can, washers and all.';
-  box.querySelector('p').textContent = bitsOf + (last && !missing ? ' And that’s every board.' : next);
+  box.classList.toggle('long', !!ending[2]);
+  box.querySelector('h2').textContent = ending ? ending[0] : missing ? 'In the can.' : 'In the can, washers and all.';
+  box.querySelector('p').textContent = ending ? [ending[2] ? '' : bitsOf, ...ending.slice(1)].join(' ').trim() : bitsOf + next; // there isn't room for all three
   box.querySelector('.row').append(...washersRow(got));
   show(() => popIn(box.querySelectorAll('.has')));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); }); go.append(x); return x; };
-  const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
+  const main = mode === 'day' ? btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
   if (late && !missing) btn('Today’s board', 'plain', openDay);
   else if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
-  else btn(missing ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
+  else btn(missing && !ending ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
   box.hidden = false;
   main.focus({ preventScroll: true });
 }
@@ -858,10 +872,13 @@ function fill() {
   const note = el('section', 'wall note', '<button type="button">How to hang and swing things</button>');
   if (furthest() + 3 < BOARDS.length) note.prepend(el('p', '', 'The next three boards are always open, and so is the first of every chapter.'));
   page.append(top, modes, note);
+  // How far they've got, by each chapter once there's something in it, and under the title.
+  const count = ({ done, of, washers }) => done ? el('small', '', `${done} of ${of}, ${plural(washers, 'washer')}`) : '', all = tally();
+  if (all.done) modes.before(el('p', 'tally', `${all.done} of ${all.of} boards, ${plural(all.washers, 'washer')}`));
   let told = null; // the line that says when a shut one opens
   for (const c of CHAPTERS) {
     const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags'), about = c.kinds.map(k => DOES[k]).join(' ') || c.about;
-    h.textContent = c.name; p.textContent = about; p.setAttribute('role', 'status');
+    h.textContent = c.name; h.append(' ', count(tally(c))); p.textContent = about; p.setAttribute('role', 'status');
     const tell = n => { told?.(); told = () => { p.textContent = about; p.className = ''; }; p.className = 'told'; p.style.minHeight = p.getBoundingClientRect().height + 'px'; p.textContent = `Board ${n} opens once you’ve done board\u00a0${n - 3}.`; p.scrollIntoView({ block: 'nearest' }); }; // in place of what the tool does, so nothing moves
     for (let n = c.from; n <= c.to; n++) {
       const b = el('button'), got = save.got[n]; b.type = 'button'; b.append(String(n));
