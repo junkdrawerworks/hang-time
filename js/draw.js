@@ -1,5 +1,5 @@
 // Everything on the wall. Works in the physics' units (one peg hole apart), scaled to the canvas.
-import { W, BENCH, COLS, ROWS, R, START_Y, CAN, BLOW, WRENCH_LEN, TOOLS, heading, pieces, RING } from './sim.js';
+import { W, TOP, BENCH, COLS, ROWS, R, START_Y, CAN, BLOW, WRENCH_LEN, TOOLS, heading, pieces, RING } from './sim.js';
 
 export const VIEW = { x: -0.42, y: -1.3, w: W + 0.84, h: BENCH + 1.3 + 0.62 };
 const TAU = Math.PI * 2;
@@ -191,14 +191,14 @@ export class Painter {
       c.setTransform(this.k, 0, 0, this.k, -VIEW.x * this.k, -VIEW.y * this.k);
       const top = -1.22;
       rr(c, -0.42, top - 0.08, W + 0.84, BENCH - top + 0.08, 0.12); c.fillStyle = lin(c, 0, top, 0, BENCH, '#dcae6d', '#c48f4e'); c.fill();
-      c.fillStyle = lin(c, 0, top, 0, BENCH, '#6fa99f', '#5b978d', '#4b8379'); c.fillRect(0, top + 0.34, W, BENCH - top - 0.34);
+      c.fillStyle = lin(c, 0, top, 0, BENCH, '#6fa99f', '#5b978d', '#4b8379'); c.fillRect(0, TOP, W, BENCH - TOP);
       // Roller marks, and light from a lamp up and to the left.
       let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      for (let i = 0; i < 46; i++) { c.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '10,50,45'},${0.012 + rnd() * 0.022})`; const w = 0.5 + rnd() * 1.4; c.fillRect(rnd() * W - w / 2, top + 0.34, Math.min(w, W), BENCH + 1); }
-      c.save(); c.beginPath(); c.rect(0, top + 0.34, W, BENCH - top - 0.34); c.clip();
+      for (let i = 0; i < 46; i++) { c.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '10,50,45'},${0.012 + rnd() * 0.022})`; const w = 0.5 + rnd() * 1.4; c.fillRect(rnd() * W - w / 2, TOP, Math.min(w, W), BENCH + 1); }
+      c.save(); c.beginPath(); c.rect(0, TOP, W, BENCH - TOP); c.clip();
       const g = c.createRadialGradient(3.2, 1.5, 0.5, 5, 6, 13); g.addColorStop(0, 'rgba(255,248,214,.30)'); g.addColorStop(0.5, 'rgba(255,248,214,.05)'); g.addColorStop(1, 'rgba(6,34,31,.30)');
       c.fillStyle = g; c.fillRect(0, top, W, BENCH + 2);
-      c.fillStyle = 'rgba(8,36,33,.32)'; c.fillRect(0, top + 0.34, W, 0.1); c.fillRect(0, top, 0.09, 20);
+      c.fillStyle = 'rgba(8,36,33,.32)'; c.fillRect(0, TOP, W, 0.1); c.fillRect(0, top, 0.09, 20);
       c.restore();
       for (let row = 0; row < ROWS; row++) for (let col = 0; col < COLS; col++) {
         const x = col + 0.5, y = row + 0.5;
@@ -290,7 +290,7 @@ export class Painter {
     c.fillStyle = '#3d3a30'; c.font = '700 .23px Barlow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('LEAVE IT', 0, 0.015);
     c.restore();
   }
-  onBoard() { const c = this.c; c.beginPath(); c.rect(0, -0.88, W, BENCH + 0.88); c.clip(); } // and not over the frame or the bench
+  onBoard() { const c = this.c; c.beginPath(); c.rect(0, TOP, W, BENCH - TOP); c.clip(); } // and not over the frame or the bench
   air(t, time, on) { // where a heat gun blows. With the time standing still so does this, in the colour it has when it's on
     const c = this.c, [ux, uy] = heading(t);
     c.save(); this.onBoard(); c.translate(t.c + 0.5, t.row + 0.5); c.rotate(Math.atan2(uy, ux)); c.translate(BLOW.x, 0); c.lineCap = 'round';

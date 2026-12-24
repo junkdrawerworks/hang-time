@@ -7,15 +7,15 @@
 // only the new tool, then starts higher and ends higher than the chapter before.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { run, misfit, TOOLS } from '../js/sim.js';
+import { run, misfit, TOOLS, TOP, R } from '../js/sim.js';
 import { pack, unpack, packTool } from '../js/code.js';
 import { BOARDS as HERE } from '../js/boards.js';
 import { DAILY as DAYS_HERE } from '../js/daily.js';
 import { measure } from './player.mjs';
 import { inOrder, partWins, through, proper, alone } from './answer.mjs';
 
-// The ball stays below the top rail, so it's in sight all the way.
-const low = b => run(b, b.sol, { path: true, every: 1 }).trail.every(p => p[1] >= -0.58);
+// The ball never gets up to the top rail: by the tin it's hard to follow.
+const low = b => run(b, b.sol, { path: true, every: 1 }).trail.every(p => p[1] > TOP + R);
 const load = r => { const f = new URL(`../.mined/${r}.json`, import.meta.url); return existsSync(f) ? JSON.parse(readFileSync(f)).filter(b => b.no === '').map(b => ({ ...b, board: unpack(b.code) })).filter(b => low(b.board)) : []; };
 // What people are playing now: js/boards.js and js/daily.js on main, not the ones here, which this writes over. Run
 // `git fetch origin main` first.

@@ -1,7 +1,7 @@
 // Has the stand-in in tools/player.mjs play every mined board, and writes what it found next to each:
 //   node tools/measure.mjs [recipe …]        (reads and writes .mined/*.json; skips what's been done, so it can be stopped)
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { World, run, CAN } from '../js/sim.js';
+import { World, run, CAN, TOP, R } from '../js/sim.js';
 import { unpack } from '../js/code.js';
 import { measure } from './player.mjs';
 
@@ -11,7 +11,7 @@ function unfit(b) {
   let high = 9;
   while (k.state === 'fall') { w.step(); high = Math.min(high, k.y); }
   if (k.state !== 'can' || k.got !== 7) return 'no answer';
-  if (high < -0.58) return 'over the top';          // it would be out of sight
+  if (high <= TOP + R) return 'up to the top';      // against the rail, up by the tin, where it's hard to follow
   if (w.t > 7) return 'long';
   for (let i = 0; i < 240; i++) { w.step(); if (k.y < b.can.y - CAN.h - 0.1) return 'leaves the can'; } // a magnet has it back out
   const bare = run(b, [], { path: true }).trail;

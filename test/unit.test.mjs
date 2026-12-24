@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { run, misfit, RING, TOOLS, World, W, R, BENCH, CAN, COLS, ROWS } from '../js/sim.js';
+import { run, misfit, RING, TOOLS, World, W, R, TOP, BENCH, CAN, COLS, ROWS } from '../js/sim.js';
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
@@ -193,14 +193,30 @@ test('the ball stays on the wall whatever it hits', () => {
     const up = [];
     for (let i = 0; i < 6; i++) { const k = kinds[Math.floor(rnd() * kinds.length)], t = { k, c: Math.floor(rnd() * 12), row: Math.floor(rnd() * 15), r: TOOLS[k].turn ? Math.floor(rnd() * 24 / TOOLS[k].turn) * TOOLS[k].turn : 0, f: TOOLS[k].flip && rnd() < 0.5 ? 1 : 0 }; if (!misfit(t, up, null)) up.push(t); }
     const w = new World({ tools: up }), b = w.drop(0.5 + Math.floor(rnd() * 23) / 2);
-    for (let s = 0; s < 240 * 21 && b.state === 'fall'; s++) { w.step(); assert.ok(b.x > 0 && b.x < W && b.y < BENCH && b.y > -30 && Number.isFinite(b.vx), `wall ${n}: ${JSON.stringify(up)}`); }
+    for (let s = 0; s < 240 * 21 && b.state === 'fall'; s++) { w.step(); assert.ok(b.x > 0 && b.x < W && b.y < BENCH && b.y > TOP && Number.isFinite(b.vx), `wall ${n}: ${JSON.stringify(up)}`); }
     assert.notEqual(b.state, 'fall', `wall ${n} never ends`);
+  }
+});
+test('the top rail stops a ball that’s thrown up at it, wherever the tin stands', () => {
+  // A tape measure on the first row a tape fits on, under each place the tin can be: level, it sends the ball straight up, and
+  // turned, off to the side.
+  for (let x = 0.5; x <= 11.5; x += 0.5) for (const r of [0, 2, 4]) {
+    const t = { k: 'tape', c: Math.min(10, Math.max(1, Math.floor(x))), row: r ? 2 : 1, r, f: 0 }; assert.equal(misfit(t, [], null), '');
+    let knocks = 0, high = 9; const w = new World({ tools: [t], onHit: (kind, i, surface, speed, b) => { if (kind === 'frame' && b.y < 0 && speed > 0.9) knocks++; } }), b = w.drop(x); w.step(); assert.equal(b.x, x, 'it falls straight out of the tin');
+    while (b.state === 'fall') { w.step(); high = Math.min(high, b.y); }
+    assert.ok(high > TOP + R - 1e-9, `up to ${high} from ${x}`); if (!r) assert.ok(knocks > 0, `never got there from ${x}`);
+  }
+  // With balls coming thick and fast onto a tool right under the tin, there's still no pile of them, and none is out of sight.
+  for (const tool of ['t5100', 't5120', 'w4000', 'w41n0', 'f5100', 'm5100', 'g5300', 'g54i0', 'h54i0', 'h13n0', 's3110']) {
+    const t = unpackTool(tool), w = new World({ tools: [t], maxT: 20 }); let next = 0, most = 0; assert.equal(misfit(t, [], null), '', tool);
+    while (w.t < 30) { if (w.t >= next) { w.drop(5.5); next += 0.4; } w.step(); for (const b of w.balls) assert.ok(b.y > TOP, `${tool}: one at ${b.y}`); w.balls = w.balls.filter(b => b.state === 'fall' || w.t - b.end < 1.1); most = Math.max(most, w.balls.length); }
+    assert.ok(most < 14, `${tool}: ${most} at once`);
   }
 });
 test('the ball is in sight all the way, and once it’s in the can it stays there, however near a magnet hangs', () => {
   for (const [name, code] of all) {
     const b = unpack(code), w = new World({ tools: [...b.fixed, ...b.sol], can: b.can, washers: b.washers }), k = w.drop(b.drop);
-    while (k.state === 'fall') { w.step(); assert.ok(k.y > -0.59, `${name}: over the top of the frame`); }
+    while (k.state === 'fall') { w.step(); assert.ok(k.y > TOP + R, `${name}: up against the top of the frame`); }
     for (let i = 0; i < 240; i++) { w.step(); assert.ok(k.y > b.can.y - CAN.h - R && Math.abs(k.x - b.can.x) < CAN.half, `${name}: out of the can again`); }
   }
 });

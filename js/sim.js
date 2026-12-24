@@ -8,6 +8,7 @@
 
 export const COLS = 12, ROWS = 15;        // peg holes, at (c + .5, r + .5)
 export const W = 12, BENCH = 16.2;        // the frame's inside width, and the top of the workbench
+export const TOP = -0.88;                 // the underside of the frame's top rail
 export const R = 0.3;                     // the ball
 export const G = 26;
 export const DT = 1 / 240;
@@ -288,6 +289,7 @@ export class World {
     // The frame, the bench, then everything else, deepest first.
     if (b.x < R) this.bounce(b, 1, 0, R - b.x, MAT.pine, 'frame', -2, 'pine');
     else if (b.x > W - R) this.bounce(b, -1, 0, b.x - W + R, MAT.pine, 'frame', -2, 'pine');
+    if (b.y < TOP + R) this.bounce(b, 0, 1, TOP + R - b.y, MAT.pine, 'frame', -2, 'pine');
     if (b.y > BENCH - R) {
       this.bounce(b, 0, -1, b.y - BENCH + R, MAT.pine, 'bench', -3, 'pine');
       if (b.state === 'fall') { b.state = 'bench'; b.end = this.t; }
