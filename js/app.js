@@ -80,7 +80,11 @@ function say(text) { $('say').textContent = text; }
 let telling = 0;
 function tell(text) { say(text); clearTimeout(telling); telling = setTimeout(hush, Math.max(2000, text.length * 55)); strip(); }
 function hush() { clearTimeout(telling); telling = 0; strip(); }
+// Free hang starts with one button and what to do with it. The rest comes once something there has been touched.
+const newHere = () => mode === 'free' && !save.met.free && !save.free;
+function touched() { if (mode === 'free' && !save.met.free) { save.met.free = 1; keep(); strip(); } }
 function strip() {
+  $('first').hidden = !newHere(); for (const k of ['#beat', '#share', '#clear']) $('loose').querySelector(k).closest('#loose > *').hidden = newHere();
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
@@ -252,7 +256,7 @@ function dress() { // everything outside the canvas
     if (n > 1) { const i = document.createElement('i'); i.textContent = n; b.append(i); }
     b.setAttribute('aria-label', mode === 'free' ? `Hang a ${b.dataset.s !== undefined ? b.lastChild.textContent + ' ' : ''}${name.toLowerCase()}` : n < 1 ? `${name}: on the wall` : `Hang the ${name.toLowerCase()}, ${n} left`);
   }
-  requestAnimationFrame(() => { const way = drawer.scrollWidth > drawer.clientWidth + 2 ? 'pan-x' : drawer.scrollHeight > drawer.clientHeight + 2 ? 'pan-y' : 'none'; for (const b of drawer.children) b.style.touchAction = way; });
+  requestAnimationFrame(lay);
 
   const running = phase === 'run' && mode !== 'free';
   $('drop').textContent = running ? 'Stop' : 'Drop';
@@ -275,6 +279,20 @@ function dress() { // everything outside the canvas
   $('got').setAttribute('aria-label', mode === 'free' ? '' : `${bits(best ?? 0)} of 3 washers`);
   poke();
 }
+// When there's more in the drawer than fits, the last one in sight is cut in half, so nobody takes it for a full drawer,
+// and the side with more fades.
+function lay() {
+  const d = $('drawer'), n = d.children.length, w = d.clientWidth, half = k => (w - 7 - 6 * k) / (k + 0.5); // how wide they are with k and a half in sight
+  let k = 1; while (half(k + 1) >= 56) k++;
+  d.style.setProperty('--tile', wideLayout.matches || n * 64 + 8 <= w ? '' : half(k) + 'px');
+  const way = d.scrollWidth > w + 2 ? 'pan-x' : d.scrollHeight > d.clientHeight + 2 ? 'pan-y' : 'none'; for (const b of d.children) b.style.touchAction = way;
+  fade();
+}
+function fade() {
+  const d = $('drawer'), [at, more] = wideLayout.matches ? [d.scrollTop, d.scrollHeight - d.clientHeight] : [d.scrollLeft, d.scrollWidth - d.clientWidth];
+  d.style.setProperty('--before', at > 3 ? '22px' : '0px'); d.style.setProperty('--after', more - at > 3 ? '22px' : '0px');
+}
+$('drawer').addEventListener('scroll', fade, { passive: true });
 function washersRow(mask) {
   return [0, 1, 2].map(i => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -309,6 +327,7 @@ function flip(t) {
 }
 function takeDown(t) { up = up.filter(x => x !== t); if (sel === t) sel = null; snd.thunk(); moved(); }
 function moved(t) {
+  touched();
   if (t) lastTurn[t.k] = { r: t.r, f: t.f };
   remember();
   if (mode === 'free' && world) refit();
@@ -401,7 +420,7 @@ cv.addEventListener('pointerdown', e => {
   sel = t;
   hold(e); dress();
 });
-function hold(e) { try { cv.setPointerCapture(e.pointerId); } catch { /* already gone */ } cv.classList.add('held'); poke(); }
+function hold(e) { try { cv.setPointerCapture(e.pointerId); } catch { /* already gone */ } cv.classList.add('held'); touched(); poke(); }
 
 $('drawer').addEventListener('pointerdown', e => {
   const b = e.target.closest('button');
@@ -453,7 +472,9 @@ addEventListener('pointermove', e => {
   } else if (drag.tin !== undefined) board.drop = Math.min(11.5, Math.max(0.5, Math.round((x - drag.tin) * 2) / 2));
   else if (drag.can !== undefined) {
     const c = { x: Math.min(11, Math.max(1, Math.round((x - drag.can) * 2) / 2)), y: BENCH };
-    if (c.x !== board.can.x && !up.some(t => misfit(t, [], c))) { board.can = c; if (world) refit(); }
+    drag.block = c.x !== board.can.x && up.find(t => misfit(t, [], c)); // what's in its way
+    if (drag.block) { if (!drag.told) snd.nope(); drag.told = true; }
+    else if (c.x !== board.can.x) { board.can = c; if (world) refit(); }
   }
   poke();
 });
@@ -643,7 +664,7 @@ $('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSo
 
 // ---- Free hang ---------------------------------------------------------------------------------------------------
 
-$('drip').addEventListener('click', () => { snd.wake(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
+$('drip').addEventListener('click', () => { snd.wake(); touched(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
 function showBeat() { const s = (+$('beat').value).toFixed(1); $('secs').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds'); }
 $('beat').addEventListener('input', showBeat);
 $('beat').addEventListener('change', () => { remember(); dress(); });
@@ -705,7 +726,7 @@ function paint(time) {
   [...fixed, ...up].forEach((t, i) => {
     if (t === drag?.t && drag.moved) return;
     const h = swung(i);
-    p.tool(t, { jig: jig.get(i)?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), bad: t === drag?.swing && !!drag.no });
+    p.tool(t, { jig: jig.get(i)?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
     if (i < fixed.length) p.taped(t);
   });
   p.loose = false;
@@ -771,7 +792,7 @@ function fill() {
     }
     s.append(h, p, g); page.append(s);
   }
-  const help = el('section', 'wall', '<h2>What’s in the drawer</h2><p>Drag a tool onto the wall. Tap it to select it, then swing it by the yellow handle or tap it again. Drop as often as you like.</p><p class="keys">On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down. Esc puts back whatever you’re dragging. H paints an outline and M is the sound. Ctrl+Z (or Cmd+Z) undoes, and with Shift it does it again.</p>'), ul = el('ul', 'kinds');
+  const help = el('section', 'wall', '<h2>What’s in the drawer</h2><p>Drag a tool onto the wall. Tap it to select it, then swing it by the yellow handle or tap it again. Drop as often as you like. In Free hang the tin and the can slide too.</p><p class="keys">On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down. Esc puts back whatever you’re dragging. H paints an outline and M is the sound. Ctrl+Z (or Cmd+Z) undoes, and with Shift it does it again.</p>'), ul = el('ul', 'kinds');
   for (const k of Object.keys(NAME)) { const li = el('li'), t = el('div'); t.innerHTML = '<b></b> '; t.firstChild.textContent = NAME[k] + '.'; t.append(DOES[k]); li.append(icon({ k }, 54, 46), t); ul.append(li); }
   help.append(ul); page.append(help);
   note.querySelector('button').addEventListener('click', () => { const h = help.querySelector('h2'); h.tabIndex = -1; h.focus({ preventScroll: true }); help.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth' }); });
@@ -811,7 +832,7 @@ function fit() {
   const s = $('stage'), cs = getComputedStyle(s), px = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), py = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
   const app = getComputedStyle($('app')), room = $('app').clientWidth - parseFloat(app.paddingLeft) - parseFloat(app.paddingRight) - $('chest').offsetWidth - 3 * parseFloat(app.columnGap);
   painter.resize(wideLayout.matches ? room : s.clientWidth - px, s.clientHeight - py);
-  if (board) paint(performance.now() / 1000);
+  if (board) { lay(); paint(performance.now() / 1000); }
 }
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);

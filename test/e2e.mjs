@@ -345,7 +345,7 @@ await page.tap('#drip');
 
 // Undo takes back whatever was done to the wall, a step at a time, and with Shift the keys do it again.
 {
-  const p = await visit({ at: 2, got: { 1: 7 } }), wall = () => p.evaluate(() => hangTime.state.up.map(t => [t.k, t.c, t.row, t.r].join()).join(' '));
+  const p = await visit({ at: 2, got: { 1: 7 }, met: { free: 1 } }), wall = () => p.evaluate(() => hangTime.state.up.map(t => [t.k, t.c, t.row, t.r].join()).join(' '));
   const steps = () => p.evaluate(() => [...hangTime.state.steps, document.getElementById('undo').disabled].join());
   assert.equal(await steps(), '0,0,true');
   const seen = [await wall()], did = async () => { const w = await wall(); assert.notEqual(w, seen.at(-1)); seen.push(w); };
@@ -481,7 +481,7 @@ await page.tap('#drip');
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {
-  const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), { at: spot, middle } = await finger(p);
+  const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1, free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), { at: spot, middle } = await finger(p);
   const drag = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(...to, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(50); };
   const space = async () => { await p.keyboard.press('Space'); return p.evaluate(() => [hangTime.state.phase, hangTime.state.up.length, document.querySelector('#wall:focus-visible') ? 'ring' : ''].join()); };
   await drag(await middle('#drawer button'), await spot(6, 5)); assert.equal(await space(), 'run,1,'); assert.equal(await space(), 'hang,1,');
@@ -636,9 +636,32 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// Free hang starts with one button and what to do. The rest comes once something has been touched, and it stays.
+{
+  const shown = p => p.evaluate(() => ['drip', 'first', 'beat', 'share', 'clear'].filter(id => document.getElementById(id).offsetWidth).join());
+  for (const touch of [p => p.tap('#drip'), async p => { const f = await finger(p); await f.drag(await f.at(3.5, -0.8), await f.at(6, -0.8)); }, p => p.tap('#drawer button').then(() => p.keyboard.press('Escape'))]) {
+    const p = await visit(); await p.evaluate(() => hangTime.openFree()); assert.equal(await shown(p), 'drip,first'); await touch(p); assert.equal(await shown(p), 'drip,beat,share,clear');
+    await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await shown(p), 'drip,beat,share,clear'); await p.context().close();
+  }
+  const old = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00,w65404|' }); assert.equal(await shown(old), 'drip,beat,share,clear', 'somebody who has been here before'); await old.context().close();
+  // The drawer never looks full when there's more: half a tool shows at the end, and that side fades.
+  for (const width of [320, 360, 375, 390, 393, 412, 430]) {
+    const p = await visit(null, { viewport: { width, height: 800 } }); await p.evaluate(() => hangTime.openFree()); await p.waitForTimeout(60);
+    const cut = () => p.evaluate(() => { const d = document.getElementById('drawer'), q = d.getBoundingClientRect(), r = [...d.children].map(b => b.getBoundingClientRect()).find(r => r.right > q.right); return [r ? Math.round((q.right - r.left) / r.width * 10) : 0, d.style.getPropertyValue('--before'), d.style.getPropertyValue('--after')].join(); });
+    assert.equal(await cut(), '5,0px,22px', `at ${width}`); await p.evaluate(() => { document.getElementById('drawer').scrollLeft = 5000; }); await p.waitForTimeout(60); assert.match(await cut(), /,22px,0px$/);
+    await p.context().close();
+  }
+  // The can stops at a tool that's in its way, says so once, and shows which.
+  const p = await visit({ at: 'free', free: '3.5|9,16.2|||w65e00|', met: { free: 1 } }), hand = await finger(p); await p.evaluate(() => { window.nopes = 0; const start = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...a) { if (this.type === 'triangle') nopes++; return start.apply(this, a); }; hangTime.hang([{ k: 'wrench', c: 4, row: 14, r: 0, f: 0 }]); });
+  const can = () => p.evaluate(() => hangTime.state.board.can.x), red = () => p.evaluate(() => { const v = document.getElementById('wall'), k = v.width / 12.84, d = v.getContext('2d').getImageData(4 * k, 14 * k, 5 * k, 4 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 70 && d[i + 1] < 110 && d[i + 2] < 80) n++; return n > 50; });
+  await hand.tap(...await hand.at(1, 3)); await hand.reach(await hand.at(9, 15.4), await hand.at(6, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can() > 7, await red(), await p.evaluate(() => nopes)], [true, true, 1]);
+  await hand.send('touchMove', ...await hand.at(5, 15.4)); await hand.send('touchMove', ...await hand.at(10, 15.4)); await p.waitForTimeout(100); assert.deepEqual([await can(), await red()], [10, false]); await hand.send('touchEnd');
+  await p.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
-  const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
+  const p = await visit({ met: { free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
   await p.evaluate(() => hangTime.openFree());
   await p.click('#share'); await p.waitForFunction(() => document.getElementById('share').textContent === 'Copied');
   await p.click('#share'); await p.waitForTimeout(2000);
