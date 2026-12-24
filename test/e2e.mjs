@@ -187,6 +187,19 @@ async function another(c, url = base) { // one more copy of the game in the same
   await p.goto(url); await p.waitForFunction(() => window.hangTime);
   return p;
 }
+async function finger(p) { // a finger on that page: at() is a place on the wall, in holes
+  const c = await p.context().newCDPSession(p);
+  const send = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+  const at = (x, y) => p.evaluate(([x, y]) => { const b = document.getElementById('wall').getBoundingClientRect(), k = b.width / 12.84; return [b.left + (x + 0.42) * k, b.top + (y + 1.3) * k]; }, [x, y]);
+  const middle = async sel => { const b = await p.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const reach = async (from, to, steps = 8) => { await send('touchStart', ...from); for (let i = 1; i <= steps; i++) await send('touchMove', from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps); }; // and not let go yet
+  const drag = async (from, to) => { await reach(from, to); await p.waitForTimeout(120); await send('touchMove', to[0], to[1] + 1); await send('touchEnd'); await p.waitForTimeout(60); };
+  const tap = async (x, y) => { await send('touchStart', x, y); await send('touchEnd'); await p.waitForTimeout(60); };
+  return { send, at, middle, reach, drag, tap };
+}
+const wallLink = code => '#w=' + encodeURIComponent(code);
+const follow = (p, hash) => p.evaluate(h => new Promise(done => { addEventListener('hashchange', () => done(), { once: true }); location.hash = h; }), hash); // tapped, with the game open
+const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !document.getElementById(id).hidden; return { id: s.id, up: s.up.map(t => t.k).join(), words: shows('say') ? document.getElementById('say').textContent : '', buttons: shows('loose') }; });
 const keptIn = p => p.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
 async function win(p, n) { // board n with its own answer, or whatever's open
   await p.evaluate(n => { if (n) hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); }, n);
@@ -233,11 +246,7 @@ for (const before of [() => { Storage.prototype.setItem = () => { throw new DOME
 
 // An outline holds a tool: what's let go on it takes its place and its swing.
 {
-  const p = await visit({ at: 3, got: { 1: 7, 2: 7 }, lines: { 1: 1, 3: 1 }, met: { wrench: 1 } }), c = await p.context().newCDPSession(p);
-  const spot = (x, y) => p.evaluate(([x, y]) => { const b = document.getElementById('wall').getBoundingClientRect(), k = b.width / 12.84; return [b.left + (x + 0.42) * k, b.top + (y + 1.3) * k]; }, [x, y]);
-  const send = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-  const drag = async (from, to) => { await send('touchStart', ...from); for (let i = 1; i <= 8; i++) await send('touchMove', from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8); await p.waitForTimeout(120); await send('touchMove', to[0], to[1] + 1); await send('touchEnd'); await p.waitForTimeout(60); };
-  const tile = async () => { const b = await p.locator('#drawer button').first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const p = await visit({ at: 3, got: { 1: 7, 2: 7 }, lines: { 1: 1, 3: 1 }, met: { wrench: 1 } }), hand = await finger(p), { at: spot, drag } = hand, tile = () => hand.middle('#drawer button');
   const up = () => p.evaluate(() => hangTime.state.up.map(t => ({ ...t }))), [line] = await p.evaluate(() => hangTime.state.board.sol), [mx, my] = middleOfWrench(line);
   // Over it by the middle, though the hook is at the other end of it; a hole and a bit away; and by the hook.
   for (const [dx, dy] of [[0, 0], [1.1, 0.9], [-1, 1]]) { await p.evaluate(() => hangTime.hang([])); await drag(await tile(), await spot(mx + dx, my + dy + 1.5)); assert.deepEqual(await up(), [line], `let go ${dx}, ${dy} off`); }
@@ -263,6 +272,20 @@ for (const before of [() => { Storage.prototype.setItem = () => { throw new DOME
   await p.context().close();
 }
 
+// Near the frame a tool slides in to the nearest place it fits. Where another tool is in the way it goes back, and Free
+// hang says why.
+{
+  const p = await visit({ at: 'free', free: '3.5|9,16.2||||', met: { free: 1 } }), hand = await finger(p), up = () => p.evaluate(() => hangTime.state.up.map(t => [t.k, t.c, t.row].join()));
+  const pull = async (kind, x, y) => { await p.evaluate(k => document.querySelector(`#drawer [data-k="${k}"]`).scrollIntoView({ inline: 'center', block: 'nearest' }), kind); await p.waitForTimeout(80); await hand.drag(await hand.middle(`#drawer [data-k="${kind}"]`), await hand.at(x, y)); };
+  for (const kind of ['saw', 'hammer', 'elbow', 'gun']) for (const [x, y] of [[11.5, 8], [0.5, 8], [6, 0.5], [12.2, 9], [6, -1]]) {
+    await p.evaluate(() => hangTime.hang([])); await pull(kind, x, y);
+    assert.equal((await up()).length, 1, `the ${kind} let go at ${x}, ${y}`);
+  }
+  await p.evaluate(() => hangTime.hang([2, 4, 6, 8, 10].flatMap(c => [3, 5, 7, 9, 11].map(row => ({ k: 'tape', c, row, r: 0, f: 0 }))))); const full = await up(); assert.equal(full.length, 25);
+  await pull('wrench', 6, 9); assert.deepEqual(await up(), full); assert.equal((await inFree(p)).words, 'Something’s already hanging there.');
+  await p.context().close();
+}
+
 // Every kind of tool can be dragged out onto the wall in Free hang, and balls keep coming.
 await page.evaluate(() => { hangTime.openFree(); hangTime.hang([]); });
 for (const kind of ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer']) {
@@ -279,9 +302,6 @@ await page.tap('#drip');
 
 // Somebody's wall, from a link, has a place of its own: their own wall is never touched, and a reload comes back to the
 // one that was sent.
-const wallLink = code => '#w=' + encodeURIComponent(code);
-const follow = (p, hash) => p.evaluate(h => new Promise(done => { addEventListener('hashchange', () => done(), { once: true }); location.hash = h; }), hash); // tapped, with the game open
-const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !document.getElementById(id).hidden; return { id: s.id, up: s.up.map(t => t.k).join(), words: shows('say') ? document.getElementById('say').textContent : '', buttons: shows('loose') }; });
 {
   const p = await visit();
   await p.evaluate(() => { hangTime.openFree(); hangTime.hang(hangTime.state.up.slice(0, 5)); });

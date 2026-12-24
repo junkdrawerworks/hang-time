@@ -315,12 +315,12 @@ const onto = (t, o) => ({ ...t, c: o.c, row: o.row, r: o.r, f: o.f });
 // Where a tool goes if it's let go with its hook at fx, fy, or null. On an outline it takes the outline's swing as well,
 // so that following the line is enough. One that's fresh out of the drawer does from anywhere near it, by the hook or by
 // the middle. One that has been up goes one hole over if that's where it's put, so that can be tried.
-function landing(t, fx, fy, fresh, no) {
+function landing(t, fx, fy, fresh, no, far) {
   const lines = linesFor(t), [mx, my] = middleOf(t), on = (c, row) => lines.find(o => o.c === c && o.row === row);
   const off = o => { const [ox, oy] = middleOf(o), dx = o.c + 0.5 - fx, dy = o.row + 0.5 - fy; return Math.min(Math.hypot(dx, dy), Math.hypot(dx + ox - mx, dy + oy - my)); };
   const near = fresh && lines.filter(o => off(o) <= 1.6).sort((a, b) => off(a) - off(b))[0], own = near || on(t.c, t.row);
   if (own) return onto(t, own);
-  const n = no ? settle(t, fx, fy) : { ...t }, there = n && on(n.c, n.row);
+  const n = no ? settle(t, fx, fy, far) : { ...t }, there = n && on(n.c, n.row);
   return there ? onto(t, there) : n;
 }
 function take(k, s) { // a tool out of the drawer, in the hand
@@ -418,7 +418,9 @@ addEventListener('pointermove', e => {
     drag.out = e.clientY > $('chest').getBoundingClientRect().top + 30 && !wideLayout.matches || x < -1.4 || x > W + 1.4;
     drag.t.c = Math.min(COLS - 1, Math.max(0, Math.round(drag.fx - 0.5))); drag.t.row = Math.min(ROWS - 1, Math.max(0, Math.round(drag.fy - 0.5)));
     drag.no = fits(drag.t);
-    drag.to = landing(drag.t, drag.fx, drag.fy, drag.fresh || learning(), drag.no);
+    // At the edges a long tool can be several holes from where it fits: it slides in from the frame to there.
+    const onWall = x > VIEW.x && x < VIEW.x + VIEW.w && y > VIEW.y && y < VIEW.y + VIEW.h;
+    drag.to = landing(drag.t, drag.fx, drag.fy, drag.fresh || learning(), drag.no, onWall && (drag.no === 'off' || drag.no === 'hook') ? 5 : undefined);
   } else if (drag.swing) {
     const t = drag.swing, vx = x - t.c - 0.5, vy = y - t.row - 0.5, l = Math.hypot(vx, vy);
     if (l > 0.4) {
