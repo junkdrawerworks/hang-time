@@ -217,6 +217,16 @@ async function win(p, n) { // board n with its own answer, or whatever's open
   await breath(p);
 }
 
+// An old iPhone's browser has no roundRect and doesn't know dvh. Taking those away here is as near as this gets to one.
+{
+  const p = await visit({ at: 1, met: { free: 1 } }, { before: () => { delete CanvasRenderingContext2D.prototype.roundRect; } });
+  await win(p, 1); assert.equal(await p.isVisible('#result'), true); await p.tap('#menu'); await p.tap('.close');
+  await p.evaluate(() => { hangTime.openFree(); hangTime.hang(['saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map((k, i) => ({ k, c: 2 + (i % 2) * 6, row: 1 + i * 2, r: 0, f: 0 }))); }); await redrawn(p);
+  const drawn = await p.evaluate(() => { const c = document.getElementById('wall'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 40) if (d[i + 3]) n++; return n / (d.length / 40); }); assert.ok(drawn > 0.95, `${drawn} of the wall is drawn`);
+  await p.context().close();
+  const css = await readFile(join(root, 'css/app.css'), 'utf8'); for (const [, before, value] of css.matchAll(/([^;{]*;)?\s*height: ([^;]*dvh[^;]*);/g)) assert.equal(before?.trim(), `height: ${value.replaceAll('dvh', 'vh')};`, 'a height in dvh has the same in vh before it');
+}
+
 // Two copies open at once, the installed one and a tab: a tap in the one that's behind takes nothing away.
 {
   const a = await visit(); await win(a, 1);

@@ -7,7 +7,12 @@ const INK = '#1d3431';
 
 // ---- Tool art, each in its own frame (see TOOLS in sim.js for where the solid parts are) ---------------------------
 
-const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+// A box with round corners: one size, or four going clockwise from the top left. Not with roundRect, which iPhones that stop
+// at iOS 15 haven't got.
+const rr = (c, x, y, w, h, r) => {
+  const [a, b, d, e] = Array.isArray(r) ? r : [r, r, r, r];
+  c.beginPath(); c.moveTo(x + a, y); c.arcTo(x + w, y, x + w, y + h, b); c.arcTo(x + w, y + h, x, y + h, d); c.arcTo(x, y + h, x, y, e); c.arcTo(x, y, x + w, y, a); c.closePath();
+};
 const lin = (c, x0, y0, x1, y1, ...stops) => { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; };
 const chrome = (c, y0, y1) => lin(c, 0, y0, 0, y1, '#fbfdfd', '#dfe6e8', '#aeb9bd', '#8b989d', '#c7d0d3');
 const edge = (c, w = 0.035, col = 'rgba(28,40,42,.65)') => { c.lineWidth = w; c.strokeStyle = col; c.stroke(); };

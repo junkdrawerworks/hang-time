@@ -19,7 +19,7 @@ canvas:focus:not(:focus-visible) { outline: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .nojs { padding: 2rem; }
 
-#app { height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: linear-gradient(180deg, var(--red-lit), var(--red) 90px, var(--red) 70%, var(--red-deep)); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#app { height: 100vh; height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: linear-gradient(180deg, var(--red-lit), var(--red) 90px, var(--red) 70%, var(--red-deep)); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
 header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10px; min-height: 52px; }
 .tag { position: relative; min-height: 44px; background: #f1dfb2; color: var(--ink); font-family: var(--display); font-size: 14px; line-height: 1.1; padding: 7px 14px 6px 28px; white-space: nowrap; border-radius: 4px; clip-path: polygon(12px 0, 100% 0, 100% 100%, 12px 100%, 0 70%, 0 30%); text-align: left; }
@@ -66,7 +66,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #beat { width: 100%; accent-color: var(--yellow); direction: rtl; margin: -9px 0; height: 44px; }
 #secs { font-size: 13px; line-height: 12px; pointer-events: none; }
 
-#tray { display: flex; gap: 10px; align-items: stretch; height: clamp(72px, 13dvh, 124px); }
+#tray { display: flex; gap: 10px; align-items: stretch; height: clamp(72px, 13vh, 124px); height: clamp(72px, 13dvh, 124px); }
 #foam { flex: 1; min-width: 0; display: flex; border-radius: 10px; background: var(--foam); box-shadow: inset 0 3px 9px rgba(0, 0, 0, .75), 0 1px 0 rgba(255, 255, 255, .2); }
 #drawer { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 7px; --fade: transparent, #000 var(--before, 0px), #000 calc(100% - var(--after, 0px)), transparent; -webkit-mask-image: linear-gradient(to right, var(--fade)); mask-image: linear-gradient(to right, var(--fade)); }
 #drawer::-webkit-scrollbar { display: none; }
