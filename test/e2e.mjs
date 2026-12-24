@@ -749,6 +749,15 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
+// A washer is in front of whatever hangs over it: a funnel or a saw used to hide one, and then a board seemed to have two.
+{
+  const p = await visit({ at: 3, got: { 1: 7, 2: 7 }, met: { wrench: 1 } }, { reducedMotion: 'reduce' });
+  const brass = async t => { await p.evaluate(t => hangTime.hang(t ? [t] : []), t); await redrawn(p); return p.evaluate(() => { const v = document.getElementById('wall'), k = v.width / 12.84, [x, y] = hangTime.state.board.washers[0], d = v.getContext('2d').getImageData((x + 0.42 - 0.34) * k, (y + 1.3 - 0.34) * k, 0.68 * k, 0.68 * k).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i] > d[i + 2] + 70) n++; return n; }); };
+  await p.evaluate(() => { hangTime.state.board.washers.splice(0, 3, [6.5, 6.5]); }); const bare = await brass(); assert.ok(bare > 100, `${bare} brass dots`);
+  for (const t of [{ k: 'funnel', c: 6, row: 7, r: 0, f: 0 }, { k: 'wrench', c: 5, row: 6, r: 0, f: 0 }, { k: 'magnet', c: 6, row: 6, r: 0, f: 0 }]) { const n = await brass(t); assert.ok(n > bare * 0.9, `${n} of ${bare} under the ${t.k}`); }
+  await p.context().close();
+}
+
 // On a phone that manages ten frames a second, a run takes as long as it does anywhere, and nothing that rocks shakes itself
 // to pieces. What the first drag of each tool needs is drawn before anybody drags one.
 {

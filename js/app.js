@@ -893,8 +893,6 @@ function paint(time) {
   if (older) p.trail(older, { alpha: 0.28 }); // so what a change did can be seen
   if (line) p.trail(line, { alpha: running ? 0.45 : 0.85 });
   for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, calm.matches ? 0 : time, running); if (t.k === 'magnet') p.pull(t, calm.matches ? 0 : time, running); }
-  const shown = ball ?? null;
-  board.washers.forEach(([x, y], i) => { const got = (shown ? shown.got : phase === 'won' ? lastGot : 0) >> i & 1; p.washer(x, y, { ghost: !!got }); });
   const swung = i => world?.hammers.find(h => h.i === i);
   [...fixed, ...up].forEach((t, i) => {
     if ((t === drag?.t && drag.moved) || t === back?.real) return;
@@ -903,6 +901,7 @@ function paint(time) {
     p.tool(t, { jig: j?.a ?? 0, ...(h ? { dir: [h.x, h.y] } : {}), rests: t.k !== 'hammer' || !(running || j?.on === 'slow'), bad: (t === drag?.swing && !!drag.no) || t === drag?.block });
     if (i < fixed.length) p.taped(t);
   });
+  board.washers.forEach(([x, y], i) => { const got = (ball ? ball.got : phase === 'won' ? lastGot : 0) >> i & 1; p.washer(x, y, { ghost: !!got }); }); // in front of the tools: one behind a funnel couldn't be seen
   if (sel && !drag?.moved && phase !== 'won') {
     p.outline(sel, PICKED, { jig: jig.get(sel)?.a });
     const h = handleOf(sel);
