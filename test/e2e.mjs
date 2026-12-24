@@ -7,6 +7,7 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { SET } from '../js/boards.js';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -151,6 +152,27 @@ assert.equal(await page.evaluate(() => hangTime.state.save.lines[2]), lines + 1)
 await page.evaluate(() => hangTime.hang([{ ...hangTime.state.board.sol[0], c: 4, row: 6, r: 1, f: 0 }]));
 await page.reload(); await page.waitForFunction(() => window.hangTime);
 s = await state(); assert.deepEqual([s.id, s.up.length, s.up[0].c], ['2', 1, 4]);
+
+// A save from the first release opens with every washer it had. A board that has been remade since is bare: no tools and
+// no outlines from the old one, and it's the first drop again.
+{
+  const old = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, serviceWorkers: 'block' });
+  const p = await old.newPage(), first = await readFile(join(root, 'test/save-first-release.json'), 'utf8'), was = JSON.parse(first);
+  p.on('pageerror', e => problems.push(e.message));
+  await p.goto(base + 'icon.svg'); await p.evaluate(s => localStorage.setItem('hang-time.v1', s), first);
+  await p.goto(base); await p.waitForFunction(() => window.hangTime);
+  const kept = () => p.evaluate(() => JSON.parse(localStorage.getItem('hang-time.v1')));
+  assert.deepEqual((await kept()).got, was.got, 'the washers'); assert.equal((await kept()).set, SET);
+  assert.deepEqual(await p.evaluate(() => [hangTime.state.id, hangTime.state.up.length, hangTime.state.save.lines[13]]), ['13', 1, 2], 'board 13 as it was left');
+  await p.evaluate(() => hangTime.openBoard(20));
+  assert.deepEqual(await p.evaluate(() => [hangTime.state.up.length, hangTime.state.save.lines[20] ?? 0]), [0, 0], 'board 20 is a new one');
+  await p.evaluate(() => { hangTime.hang(hangTime.state.board.sol); hangTime.press(); });
+  await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 });
+  assert.match(await p.locator('#result p').innerText(), /^First drop\./);
+  await p.reload(); await p.waitForFunction(() => window.hangTime);
+  assert.deepEqual((await kept()).got, { ...was.got, 20: 7 });
+  await old.close();
+}
 
 // Every kind of tool can be dragged out onto the wall in Free hang, and balls keep coming.
 await page.evaluate(() => { hangTime.openFree(); hangTime.hang([]); });

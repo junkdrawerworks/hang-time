@@ -3,6 +3,7 @@ import { Painter, icon, VIEW, MIDDLE } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
+import { KEY, read } from './save.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
 
@@ -26,12 +27,12 @@ const DOES = {
 const WONT = { off: 'It has to hang inside the frame.', hook: 'There’s no peg hole there for its second hook.', can: 'The can’s in the way.', tool: 'Something’s already hanging there.' };
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
-// ---- What's kept -----------------------------------------------------------------------------------------------
-// got: board → which washers, on its best run (bits). up: board → what's hanging. lines: board → outlines shown.
-const KEY = 'hang-time.v1';
-let save = { at: 1, got: {}, up: {}, lines: { 1: 1 }, drops: {}, met: {}, day: {}, sound: true, free: '' };
-try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* nothing kept, or not allowed to look */ }
+// ---- What's kept (js/save.js says what each part is) -------------------------------------------------------------
+let stored = null;
+try { stored = localStorage.getItem(KEY); } catch { /* not allowed to look */ }
+const save = read(stored);
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private window: play on */ } };
+keep(); // an older save goes back the way it was read
 const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
 
 // ---- What's going on -------------------------------------------------------------------------------------------
@@ -573,7 +574,7 @@ function fill() {
   top.querySelector('button').addEventListener('click', shut);
   const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak();
   const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { f(); shut(); }); modes.append(b); };
-  card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done in ${plural(d.drops, 'drop')}${run > 1 ? `, ${run} days running` : ''}.` : 'A new one every day, the same for everyone.'), openDay);
+  card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done in ${plural(d.drops, 'drop')}${run > 1 ? `, ${run} days running` : ''}.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
   page.append(top, modes);
   for (const c of CHAPTERS) {

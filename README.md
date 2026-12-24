@@ -19,7 +19,7 @@
 - **Eight tools.** The wrench and handsaw are ramps (flip the saw and the teeth slow the ball down). The funnel catches wide, the pipe elbow turns a fall sideways, the tape measure throws the ball back, the magnet bends its path, the heat gun blows it along, and the hammer swings.
 - **Three brass washers** hang on every board. They're extras.
 - **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time.
-- **Eighty boards, and a new one every day** that's the same for everyone.
+- **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday.
 - **Free hang** has every tool and as many as you like. The five wrenches are tuned, so with a ball dropping every second or so, the board plays a tune. Share sends your board as a link.
 - On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down.
 - No account and no server. Your boards and washers stay in your browser. It works offline and installs to a phone's home screen.
@@ -40,7 +40,18 @@ To put it online with GitHub Pages: **Settings → Pages → Build and deploymen
 
 ### Where the boards come from
 
-`tools/mine.mjs` plays first and makes the board afterwards. It drops a ball, hangs a tool in its way, sees where the ball goes now, hangs another, and puts the can where it ends up. It throws out answers that depend on a lucky bounce (the ball is nudged a few thousandths of a hole each way) and boards with a tool that doesn't matter. Then a careless player tries each one 1,500 times, and how often that works is how hard the board is. `tools/curate.mjs` picks the ones that ship.
+`tools/mine.mjs` plays first and makes the board afterwards. It drops a ball, hangs a tool in its way, sees where the ball goes now, hangs another, and puts the can where it ends up. It throws out answers that depend on a lucky bounce (the ball is nudged a few thousandths of a hole each way) and boards with a tool that doesn't matter. Then a careless player tries each one 1,500 times, which weeds out the ones anybody would get.
+
+How hard a board is comes from `tools/player.mjs`, a stand-in for a person. It hangs a tool where the ball goes, drops, changes one thing, and keeps what gets the ball nearer. `tools/measure.mjs` has it play every mined board twenty times, notes how many drops it needs, and throws out boards that go wrong some other way: an answer that sends the ball over the top of the frame, or washers you'd get for nothing. `tools/curate.mjs` picks the ones that ship and puts them in order by those drops, so each chapter starts easy and, on the whole, ends harder than the one before. A board is played a hundred times more before it goes in. The stand-in isn't a person, so its numbers only say which of two boards is harder.
+
+A save goes by board number. When a release changes a board, `tools/curate.mjs` adds its number to `REDONE` in `js/boards.js`, and `js/save.js` clears the old tools and outlines off it. The washers stay.
+
+```sh
+node tools/mine.mjs tape 60   # look for boards for a chapter, for 60 seconds (the boards go in .mined/, which isn't in the repo)
+node tools/measure.mjs        # have the stand-in play the new ones
+node tools/curate.mjs         # pick, and write js/boards.js and js/daily.js
+npm test                      # says what to put in test/physics.txt and sw.js
+```
 
 The boards only work if the ball does the same thing on every phone, so `js/sim.js` sticks to sums that every browser rounds the same way: no sines, no cosines, no random numbers. The angles come from pairs of peg holes instead.
 
@@ -49,9 +60,11 @@ The boards only work if the ball does the same thing on every phone, so `js/sim.
 - `js/sim.js`: the physics, the shape of every tool, and what each surface does to the ball.
 - `js/draw.js`: the board, the tools, the can and the ball, all drawn in code.
 - `js/sound.js`: every clink and thud, also made in code.
-- `js/app.js`: dragging, dropping, the drawer, the list of boards, saving.
+- `js/app.js`: dragging, dropping, the drawer, the list of boards.
+- `js/save.js`: what's kept between visits, and how a save from an older release is read.
 - `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string.
 - `js/edge-guard.js`: keeps a drag near the side of a phone's screen from counting as Back.
+- `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above.
 - `tools/tune.mjs`: finds a set of wrenches that ring in time, for Free hang to open with.
 - `test/`: the unit tests and the browser test. `physics.txt` is a fingerprint of where every answer ends up. If the physics changes, the boards need making again.
 - `fonts/`: Dela Gothic One and Barlow (SIL Open Font License), served from here so nothing loads from elsewhere.

@@ -1,12 +1,14 @@
 // Makes boards by playing them first:  node tools/mine.mjs <recipe> <seconds> [seed]
+// HARD=1 in front keeps only the hard ones, which are rare, and doesn't spend long on the rest.
 //
 // It drops a ball, hangs a tool somewhere in the ball's way, looks where the ball goes now, hangs another, and so on.
 // Then it puts the can where the ball ended up and the washers on pegs the ball passed. So every board has an answer
 // before it's a board. Most are no good: a tool that didn't matter, a lucky bounce that a hair's difference would
 // ruin, a ball that goes nowhere interesting. What's left is measured by having a careless player try it a few
-// thousand times (each tool hung somewhere near the ball's path): how often that works is how hard the board is.
+// thousand times (each tool hung somewhere near the ball's path), which weeds out the easy ones. How hard a board is
+// for somebody who's trying comes next, from tools/measure.mjs.
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads';
-import { writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { run, misfit, pieces, RING, TOOLS, COLS, ROWS, BENCH, CAN, R, WASHER } from '../js/sim.js';
 import { pack } from '../js/code.js';
 
@@ -29,6 +31,7 @@ export const RECIPES = {
 
 const rngOf = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const SHELVES = +(process.env.SHELVES ?? 0.4); // how often it tries the can on a shelf
+const HARD = process.env.HARD === '1';
 const EMPTY = { drop: 0, can: null, washers: [], fixed: [] };
 
 function spot(rnd, k, trail) { // somewhere near where the ball goes
@@ -161,6 +164,7 @@ function luck(rnd, board, tries) {
   const start = run(board, [], { path: true }).trail;
   let won = 0, spare = 0;
   for (let n = 0; n < tries; n++) {
+    if (HARD && n === 200 && won > 8) return { p: 1, spare: 0 }; // easy: don't spend the other 1,300 tries on it
     const up = [];
     let trail = start;
     const bag = [...board.bag].sort(() => rnd() - 0.5);
@@ -184,7 +188,7 @@ if (!isMainThread) {
     const m = make(rnd, rec);
     if (!m) continue;
     const { p, spare } = luck(rnd, m.board, 1500);
-    if (p > 0.35) continue;
+    if (p > (HARD ? 0.03 : 0.35)) continue;
     found.push({ code: pack(m.board), p, spare, t: +m.t.toFixed(2), far: +m.far.toFixed(1), turns: m.turns, steady: m.steady, idle: m.idle });
   }
   parentPort.postMessage(found);
@@ -198,6 +202,7 @@ if (!isMainThread) {
   const file = new URL(`../.mined/${recipe}.json`, import.meta.url);
   const had = existsSync(file) ? JSON.parse(readFileSync(file)) : [];
   const seen = new Set(had.map(b => b.code)), all = [...had, ...found.filter(b => !seen.has(b.code))];
+  mkdirSync(new URL('../.mined/', import.meta.url), { recursive: true });
   writeFileSync(file, JSON.stringify(all));
   const ps = all.map(b => b.p).sort((a, z) => z - a);
   console.log(recipe, 'new', found.length, 'total', all.length, 'p:', [0, .1, .25, .5, .75, .9].map(q => ps[Math.floor(q * ps.length)]?.toFixed(4)).join(' '));

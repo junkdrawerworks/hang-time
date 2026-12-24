@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { run, misfit, RING, TOOLS, World, W, R, BENCH, CAN, COLS, ROWS } from '../js/sim.js';
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
-import { BOARDS, CHAPTERS } from '../js/boards.js';
+import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
+import { read } from '../js/save.js';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -40,13 +41,41 @@ test('chapters cover every board once', () => {
   assert.equal(next, BOARDS.length + 1);
   for (const c of CHAPTERS) for (const k of c.kinds.slice(0, 1)) assert.ok(unpack(BOARDS[c.from - 1]).bag.includes(k), `${c.name} opens with its own tool`);
 });
-test('a year of days', () => { assert.ok(DAILY.length >= 366, `${DAILY.length} days`); assert.match(DAY_ONE, /^\d{4}-\d\d-\d\d$/); });
+test('a year of days, that comes round again on the same weekday', () => {
+  assert.ok(DAILY.length >= 366, `${DAILY.length} days`); assert.equal(DAILY.length % 7, 0); assert.match(DAY_ONE, /^\d{4}-\d\d-\d\d$/);
+});
 
 test('boards survive being packed', () => {
   for (const [name, code] of all) assert.equal(pack(unpack(code)), code, name);
   for (const s of [0, 2, 4]) assert.equal(unpackTool(packTool({ k: 'wrench', c: 3, row: 4, r: 5, f: 0, s })).s, s);
   for (const junk of ['', '|||||', 'x|y|z', '99|1,1||||', 'zzz', '5.5|3,16.2|||q1230,w9|', '%%%']) assert.doesNotThrow(() => unpack(junk));
   assert.equal(unpackTool('wzzz0'), null);
+});
+test('a save from the first release keeps its washers, and every board it still has as it was', () => {
+  const text = readFileSync(new URL('./save-first-release.json', import.meta.url), 'utf8'), was = JSON.parse(text), now = read(text);
+  assert.deepEqual(now.got, was.got, 'every washer');
+  for (const k of ['at', 'met', 'day', 'sound', 'free']) assert.deepEqual(now[k], was[k], k);
+  for (const k of ['up', 'lines', 'drops']) for (const n of [...Array(80).keys()].map(i => i + 1)) assert.equal(now[k][n], REDONE[2].includes(n) ? undefined : was[k][n], `${k} ${n}`);
+  assert.deepEqual([now.up[13], now.lines[13], now.drops[13]], ['s7471', 2, 1]);
+  assert.deepEqual([14, 15, 20].map(n => now.up[n] ?? now.lines[n] ?? now.drops[n]), [undefined, undefined, undefined]);
+  assert.equal(now.set, SET);
+  // Only once: what's done on the new boards is there next time.
+  now.up[14] = 'w2720'; now.lines[14] = 1; now.drops[14] = 5;
+  assert.deepEqual(read(JSON.stringify(now)), now);
+});
+test('a save is brought up through every release it missed, and a new one starts clean', () => {
+  const redone = { 2: [2], 3: [1, 3], 4: [4] }, one = { up: { 1: 'a', 2: 'b', 3: 'c', 4: 'd', 5: 'e' }, lines: { 1: 1, 3: 2 }, got: { 3: 7 } };
+  assert.deepEqual(read(JSON.stringify(one), 4, redone).up, { 5: 'e' });
+  const two = read(JSON.stringify({ ...one, set: 3 }), 4, redone);
+  assert.deepEqual([two.up, two.lines, two.got, two.set], [{ 1: 'a', 2: 'b', 3: 'c', 5: 'e' }, { 1: 1, 3: 2 }, { 3: 7 }, 4]);
+  assert.deepEqual(read(JSON.stringify(one), 4, redone).lines, { 1: 1 }, 'board 1 always has its outline');
+  assert.equal(read(JSON.stringify({ set: 5 }), 4, redone).set, 5, 'a copy older than the save leaves it be');
+  for (const none of [null, '', 'half a fi', 'null', '7', '[]']) assert.deepEqual([read(none).got, read(none).lines, read(none).set, read(none).at], [{}, { 1: 1 }, SET, 1]);
+  assert.deepEqual(read('{"got":null,"up":3,"lines":[],"drops":null}').lines, { 1: 1 });
+});
+test('the list of remade boards is in order, and leaves out the ones from launch night', () => {
+  for (const [s, list] of Object.entries(REDONE)) { assert.ok(s >= 2 && s <= SET); assert.ok(list.length && list.every((n, i) => n >= 1 && n <= BOARDS.length && !(list[i - 1] >= n))); }
+  for (const n of [...Array(13).keys()].map(i => i + 1)) assert.ok(!REDONE[2].includes(n), `board ${n} is as it was on launch night`);
 });
 test('the 24 angles go once round, a quarter turn every six', () => {
   assert.equal(RING.length, 24);
@@ -68,10 +97,10 @@ test('the ball stays on the wall whatever it hits', () => {
     assert.notEqual(b.state, 'fall', `wall ${n} never ends`);
   }
 });
-test('once it’s in the can it stays there, however near a magnet hangs', () => {
+test('the ball is in sight all the way, and once it’s in the can it stays there, however near a magnet hangs', () => {
   for (const [name, code] of all) {
     const b = unpack(code), w = new World({ tools: [...b.fixed, ...b.sol], can: b.can, washers: b.washers }), k = w.drop(b.drop);
-    while (k.state === 'fall') w.step();
+    while (k.state === 'fall') { w.step(); assert.ok(k.y > -0.59, `${name}: over the top of the frame`); }
     for (let i = 0; i < 240; i++) { w.step(); assert.ok(k.y > b.can.y - CAN.h - R && Math.abs(k.x - b.can.x) < CAN.half, `${name}: out of the can again`); }
   }
 });
@@ -102,7 +131,7 @@ test('balls dropped close together don’t stand on each other', () => {
   }
 });
 test('nothing about the physics has moved since the boards were made', () => {
-  // The exact resting place of every answer. If this changes, the boards need making again (tools/mine.mjs).
+  // The exact resting place of every answer. If this changes, the boards need making again (see the README).
   const h = createHash('sha1');
   for (const [, code] of all) { const b = unpack(code), o = run(b, b.sol); h.update([o.t, o.x, o.y, o.vx, o.vy].join()); }
   const got = h.digest('hex').slice(0, 12);
