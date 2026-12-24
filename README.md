@@ -2,7 +2,7 @@
 
 **Play it: [hang-time.junkdrawer.works](https://hang-time.junkdrawer.works/)**
 
-**Hang tools on a garage peg board to steer a ball bearing into a coffee can.** A wrench is a short ramp, a handsaw is a long slide, a tape measure kicks. Hang what's in the drawer, tap Drop and watch. When it misses, a chalk line shows where it went, and you move something and go again.
+**Hang tools on a garage peg board to steer a ball bearing into a coffee can.** A wrench is a short ramp, a handsaw is a long slide, a tape measure kicks. Hang what's in the drawer, tap Drop and watch. When it misses, a chalk line shows where it went, and you move something and go again. The line before stays up too, fainter, so you can see what the change did.
 
 <p align="center">
   <img src="docs/phone-board.png" alt="A teal peg board in a pine frame. A ball bearing has left a chalk line down over tools hung on hooks and into a coffee can on the bench" width="250">
@@ -17,11 +17,12 @@
 - **Drag a tool out of the drawer** and let go over the board. It snaps to the peg holes.
 - **Swing it** by the yellow handle, with the arrows, or by tapping it again. A tool hangs from one hook and leans on a second, so the only angles are the ones real peg holes allow: twenty-four of them.
 - **Eight tools.** The wrench and handsaw are ramps (flip the saw and the teeth slow the ball down). The funnel catches wide, the pipe elbow turns a fall sideways, the tape measure throws the ball back, the magnet bends its path, the heat gun blows it along, and the hammer swings.
+- **Undo** takes back anything you did to the wall, Clear in Free hang included, up to two hundred steps.
 - **Three brass washers** hang on every board. They're extras.
 - **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time.
 - **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday.
 - **Free hang** has every tool and as many as you like. The five wrenches are tuned, so with a ball dropping every second or so, the board plays a tune. Share sends your wall as a link. One that somebody sends you has a place of its own beside yours.
-- On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down.
+- On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down. Ctrl+Z (or Cmd+Z) undoes, and with Shift it does it again.
 - No account and no server. Your boards and washers stay in your browser. It works offline and installs to a phone's home screen.
 
 ## Running it

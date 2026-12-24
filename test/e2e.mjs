@@ -294,6 +294,58 @@ const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !
   await p.context().close();
 }
 
+// Undo takes back whatever was done to the wall, a step at a time, and with Shift the keys do it again.
+{
+  const p = await visit({ at: 2, got: { 1: 7 } }), wall = () => p.evaluate(() => hangTime.state.up.map(t => [t.k, t.c, t.row, t.r].join()).join(' '));
+  const steps = () => p.evaluate(() => [...hangTime.state.steps, document.getElementById('undo').disabled].join());
+  assert.equal(await steps(), '0,0,true');
+  const seen = [await wall()], did = async () => { const w = await wall(); assert.notEqual(w, seen.at(-1)); seen.push(w); };
+  await p.focus('#drawer button'); await p.keyboard.press('Enter'); await did();
+  await p.focus('#wall'); await p.keyboard.press('ArrowRight'); await did(); await p.keyboard.press('r'); await did(); await p.tap('[data-do="on"]'); await did(); await p.tap('[data-do="down"]'); await did();
+  assert.equal(await steps(), '5,0,false');
+  await p.tap('#undo'); assert.equal(await wall(), seen[4]);
+  for (const i of [3, 2, 1, 0, 0]) { await p.keyboard.press('Control+z'); assert.equal(await wall(), seen[i]); }
+  assert.equal(await steps(), '0,5,true');
+  for (const i of [1, 2, 3]) { await p.keyboard.press('Control+Shift+z'); assert.equal(await wall(), seen[i]); }
+  assert.equal((await keptIn(p)).up[2], await p.evaluate(() => hangTime.state.save.up[2])); assert.ok((await keptIn(p)).up[2], 'what undo leaves is what’s kept');
+  await p.tap('#drawer button'); await p.keyboard.press('e'); assert.equal((await steps()).slice(0, 4), '4,0,', 'something new, so nothing to do again');
+  // It stops a run, and takes the card away after a win. Not while a tool is in the hand.
+  await p.tap('#drop'); assert.equal(await p.evaluate(() => hangTime.state.phase), 'run'); await p.tap('#undo'); assert.equal(await p.evaluate(() => hangTime.state.phase), 'hang');
+  await win(p); const won = await wall(); await p.tap('#undo'); assert.notEqual(await wall(), won); assert.equal(await p.isVisible('#result'), false);
+  const [x, y] = await p.evaluate(() => { hangTime.hang([{ k: 'wrench', c: 4, row: 6, r: 0, f: 0 }]); const b = document.getElementById('wall').getBoundingClientRect(), k = b.width / 12.84; return [b.left + (5.5 + 0.42) * k, b.top + (6.5 + 1.3) * k]; }), held = await steps();
+  await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 60, { steps: 4 }); await p.keyboard.press('Control+z'); assert.equal(await steps(), held); await p.mouse.up();
+  // Another board starts with nothing to undo.
+  await p.evaluate(() => hangTime.openBoard(1)); assert.equal(await steps(), '0,0,true');
+  // Free hang: Clear can be taken back, and so can the tin and the can.
+  await p.evaluate(() => hangTime.openFree()); const full = await wall();
+  await p.tap('#clear'); assert.equal(await wall(), ''); await p.tap('#undo'); assert.equal(await wall(), full);
+  assert.equal(await p.evaluate(() => hangTime.state.up.length), 7); await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await wall(), full, 'and it’s still there after a reload');
+  const pull = async (x0, y0, x1) => { const at = await p.evaluate(xs => { const b = document.getElementById('wall').getBoundingClientRect(), k = b.width / 12.84; return xs.map(([x, y]) => [b.left + (x + 0.42) * k, b.top + (y + 1.3) * k]); }, [[x0, y0], [x1, y0]]); await p.mouse.move(...at[0]); await p.mouse.down(); await p.mouse.move(...at[1], { steps: 5 }); await p.mouse.up(); };
+  const ends = () => p.evaluate(() => [hangTime.state.board.drop, hangTime.state.board.can.x].join());
+  const first = await ends(); await pull(3.5, -0.8, 6.5); await pull(9, 15.6, 10.5); const then = await ends(); assert.notEqual(first.split(',')[0], then.split(',')[0]); assert.notEqual(first.split(',')[1], then.split(',')[1]);
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); assert.equal(await ends(), first);
+  // A long session: the list stops at two hundred, and the save is no bigger for it.
+  const size = () => p.evaluate(k => localStorage.getItem(k).length, KEY), before = await size();
+  for (let round = 0; round < 3; round++) {
+    await p.evaluate(() => { for (let i = 0; i < 250; i++) hangTime.hang(hangTime.state.up.map((t, j) => (j ? t : { ...t, r: (t.r + 1) % 24 }))); });
+    assert.equal(await steps(), '200,0,false');
+    await p.evaluate(() => { for (let i = 0; i < 250; i++) document.getElementById('undo').click(); }); assert.equal(await steps(), '0,200,true');
+  }
+  assert.ok(Math.abs(await size() - before) < 8, `the save went from ${before} to ${await size()}`);
+  await p.context().close();
+}
+
+// The chalk line before the last one stays up, until a run goes in.
+{
+  const p = await visit({ at: 2, got: { 1: 7 } }), run = async () => { await p.evaluate(() => hangTime.press()); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); };
+  const lines = () => p.evaluate(() => [hangTime.state.older, hangTime.state.chalk].map(l => JSON.stringify(l)));
+  await run(); const [none, one] = await lines(); assert.equal(none, 'null');
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 4, row: 6, r: 1, f: 0 }])); await run();
+  const [older, two] = await lines(); assert.equal(older, one); assert.notEqual(two, one);
+  await win(p); assert.equal((await lines())[0], 'null');
+  await p.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
@@ -328,6 +380,14 @@ s = await state(); assert.deepEqual([s.mode, s.up.map(t => t.k)], ['free', ['tap
 // It can be installed.
 assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter(e => e.errorId !== 'in-incognito'), []);
 await page.goto(base); await page.evaluate(() => hangTime.openBoard(1));
+
+// The tag, the washers and the three round buttons fit across a small phone, and across the chest beside the board.
+for (const [width, height] of [[390, 844], [360, 740], [320, 700], [320, 568], [844, 390], [640, 300], [700, 600], [1280, 800]]) {
+  await page.setViewportSize({ width, height });
+  const m = await page.evaluate(() => { const h = document.querySelector('header'), box = e => e.getBoundingClientRect(); return { over: h.scrollWidth - h.clientWidth, room: box(document.getElementById('undo')).left - box(document.getElementById('got')).right, off: box(document.getElementById('sound')).right - box(h).right }; });
+  assert.ok(m.over === 0 && m.room >= 0 && m.off <= 0, `the header at ${width} by ${height}: ${JSON.stringify(m)}`);
+}
+await page.setViewportSize({ width: 390, height: 844 });
 
 // Fits a phone: nothing scrolls sideways.
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page scrolls sideways on a phone');

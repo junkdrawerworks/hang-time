@@ -59,6 +59,8 @@ let jig = new Map(), canJig = 0, canV = 0, flying = [], rolled = 0, rolledOn = '
 let dripping = false, nextDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
 let was = '';             // the wall as it was last kept, packed
+let past = [], ahead = []; // the ones before it on this board, and the ones that have been undone
+let older = null;         // the chalk line of the run before the last one
 
 const cv = $('wall'), painter = new Painter(cv);
 
@@ -143,7 +145,7 @@ function fitting(list, b, any) { // the ones that are in the drawer (any number 
   return on;
 }
 function reset() {
-  hush(); sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
+  hush(); past = []; ahead = []; older = null; sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
   dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   $('result').hidden = true;
   snd.quiet();
@@ -151,10 +153,22 @@ function reset() {
 function remember() {
   const now = wall();
   if (now === was) return;
-  was = now;
-  if (mode === 'free') save[id] = now; else save.up[id] = now;
-  mine.set(id, true);
-  keep();
+  step(); was = now; store();
+}
+function step() { past.push(was); if (past.length > 200) past.shift(); ahead = []; }
+function store() { if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep(); }
+// Everything that changes the wall goes through remember(), so this takes back any of it: hanging, moving, swinging,
+// taking down and Clear, and in Free hang the tin and the can too.
+function undo(back = true) {
+  const [from, to] = back ? [past, ahead] : [ahead, past];
+  if (drag || !from.length) return;
+  halt();
+  if (phase === 'won') { again(); sayAgain(); }
+  const held = sel;
+  to.push(was); putUp(from.pop()); store();
+  sel = held && (up.find(t => t.k === held.k && t.c === held.c && t.row === held.row) ?? null);
+  if (mode === 'free' && world) refit();
+  snd.thunk(); dress();
 }
 // Another copy of the game may have kept something since: fold it in, and show it.
 function catchUp() {
@@ -162,7 +176,7 @@ function catchUp() {
   if (!now || now === seen || damaged(now)) return;
   fold(save, now, mine); seen = now;
   const kept = mode === 'free' ? save[id] || was : save.up[id] ?? was;
-  if (kept !== was && phase === 'hang' && !drag) { sel = null; putUp(kept); if (mode === 'free' && world) refit(); }
+  if (kept !== was && phase === 'hang' && !drag) { sel = null; step(); putUp(kept); if (mode === 'free' && world) refit(); }
   dress();
   if (!$('sheet').hidden) { const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; $('page').querySelector('.close').focus({ preventScroll: true }); }
 }
@@ -221,6 +235,7 @@ function dress() { // everything outside the canvas
       if (b.dataset.do === 'flip') b.hidden = !spec.flip;
     }
   }
+  $('undo').disabled = !past.length;
   $('hint').disabled = mode === 'free' || phase === 'won';
   const best = mode === 'board' ? save.got[id] : save.day[id]?.got;
   $('got').replaceChildren(...(mode === 'free' ? [] : washersRow(best ?? 0)));
@@ -413,6 +428,7 @@ $('grip').addEventListener('click', e => {
   ({ back: () => swing(sel, -1), on: () => swing(sel, 1), flip: () => flip(sel), down: () => takeDown(sel) })[b.dataset.do]();
 });
 addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); snd.wake(); undo(!e.shiftKey); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
   const onButton = e.target.closest?.('button, input, a');
@@ -456,6 +472,7 @@ function press() {
   }
   if (phase === 'run') { halt(); return; }
   if (phase === 'won') again();
+  older = chalk;
   sel = null; phase = 'run'; over = 0; trail = []; steps = 0; acc = 0; rim = false;
   save.drops[id] = (save.drops[id] ?? 0) + 1; keep();
   world = newWorld(); ball = world.drop(board.drop);
@@ -485,7 +502,7 @@ function done() { // the ball has stopped being interesting
 function lastHit(b) { let best = null, near = 0.6; for (const t of [...board.fixed, ...up]) { const d = away(t, b.x, b.y); if (d < near) { near = d; best = t.k; } } return best; }
 
 function won(b) {
-  phase = 'won';
+  phase = 'won'; older = null;
   lastGot = b.got;
   const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
   if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
@@ -527,6 +544,7 @@ function shareDay(e) {
   send(`Hang Time, ${dayName(id)}: ${'🟡'.repeat(got)}${'⚪'.repeat(3 - got)} in ${plural(d.drops, 'drop')}`, SITE, e.currentTarget);
 }
 
+$('undo').addEventListener('click', () => { snd.wake(); undo(); });
 $('hint').addEventListener('click', () => {
   if (mode === 'free' || phase === 'won') return;
   halt(); sel = null;
@@ -589,6 +607,7 @@ function paint(time) {
   for (const t of board.sol.slice(0, mode === 'free' ? 0 : save.lines[id] ?? 0)) p.outline(t);
   if (drag?.to && drag.moved && !drag.out) p.outline(drag.to, '#ffd35c', 0.07);
   const line = running && mode !== 'free' ? trail : chalk;
+  if (older) p.trail(older, { alpha: 0.28 }); // so what a change did can be seen
   if (line) p.trail(line, { alpha: running ? 0.45 : 0.85 });
   for (const t of [...fixed, ...up]) { if (t === drag?.t && drag.moved) continue; if (t.k === 'gun') p.air(t, time, running); if (t.k === 'magnet') p.pull(t, time, running); }
   const shown = ball ?? null;
@@ -703,5 +722,5 @@ Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.font
 fit();
 
 // For the tests and the screenshots.
-window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
+window.hangTime = { get state() { return { mode, id, phase, up, sel, board, save, balls: world?.balls ?? [], chalk, older, steps: [past.length, ahead.length] }; }, openBoard, openDay, openFree, hang(list) { up = list.map(t => ({ ...t })); sel = null; moved(); }, press, painter };
 if (location.protocol === 'https:' || location.hostname === 'localhost') { try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch { /* a framed copy: no offline there */ } }
