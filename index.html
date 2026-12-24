@@ -20,10 +20,11 @@
 </head>
 <body>
   <noscript><p class="nojs">Hang Time needs JavaScript to drop the ball.</p></noscript>
+  <p id="status" class="sr" role="status"></p>
   <div id="app">
     <header>
       <button id="menu" class="tag" type="button" aria-haspopup="dialog"><span id="where">Board 1</span><small>all boards<i id="fresh" hidden><span class="sr">, today’s board is waiting</span></i></small></button>
-      <div id="got" aria-live="off"></div>
+      <div id="got" role="img"></div>
       <div class="tools-right">
         <button id="undo" class="round" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 4.8 4.8 9.2l4.4 4.4M5.2 9.2h8.9a4.9 4.9 0 0 1 0 9.8H9.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -37,14 +38,14 @@
       </div>
     </header>
 
-    <main id="stage"><canvas id="wall" tabindex="0" aria-label="The peg board. Drag tools onto it from the drawer."></canvas></main>
+    <main id="stage"><canvas id="wall" tabindex="0" role="application" aria-label="The peg board. Enter in the drawer hangs a tool. Here the arrow keys move it, R and E swing it, F flips it and Delete takes it down. The square brackets go from one tool to the next, and Space drops the ball."></canvas></main>
 
     <section id="chest" aria-label="Tool drawer">
       <div id="strip">
-        <p id="say" role="status" aria-live="polite"></p>
+        <p id="say"></p>
         <button type="button" id="onward" hidden>Next board</button>
         <div id="grip" hidden>
-          <button type="button" data-do="back" aria-label="Swing it anticlockwise" title="Swing (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.6 10a7.5 7.5 0 1 1-.6 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" data-do="back" aria-label="Swing it counterclockwise" title="Swing (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.6 10a7.5 7.5 0 1 1-.6 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <button type="button" data-do="on" aria-label="Swing it clockwise" title="Swing (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v5h-5M18.4 10a7.5 7.5 0 1 0 .6 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <button type="button" data-do="flip" title="Flip (F)">Flip</button>
           <button type="button" data-do="down" title="Take down (Delete)">Take down</button>

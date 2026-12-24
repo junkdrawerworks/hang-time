@@ -261,6 +261,7 @@ export class Painter {
     const c = this.c, [ux, uy] = heading(t);
     c.save(); c.translate(x, y); c.rotate(Math.atan2(uy, ux) + jig); if (t.f) c.scale(1, -1); c.drawImage(s.cv, s.x0, s.y0, s.w, s.h); c.restore();
   }
+  around(x, y, w, h) { rr(this.c, x, y, w, h, 0.16); this.c.strokeStyle = '#ffd35c'; this.c.lineWidth = 0.07; this.c.stroke(); } // the tin or the can, when it's the one the keys move
   taped(t) { // a strip of masking tape: this one was here already
     if (t.k === 'plate' || t.k === 'shelf') return;
     const c = this.c, [ux, uy] = heading(t), m = t.f ? -1 : 1, [mx, my] = t.k === 'elbow' ? [0.42, -0.42] : t.k === 'magnet' ? [0, -0.02] : t.k === 'funnel' ? [0, 0.55] : t.k === 'hammer' ? [1.5, 0] : MIDDLE[t.k];

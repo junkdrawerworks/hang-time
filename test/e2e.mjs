@@ -668,6 +668,35 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await p.context().close();
 }
 
+// With the keys and a screen reader: [ and ] go round what's hanging, in Free hang the tin and the can as well, and one line
+// that's never seen says what was done, what couldn't be, what a miss came to and that it's in the can. When the button that
+// was pressed goes, the focus goes somewhere useful.
+{
+  const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1, free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), told = async () => (await p.locator('#status').textContent()).trim(), key = async (...keys) => { for (const k of keys) await p.keyboard.press(k); };
+  const up = () => p.evaluate(() => hangTime.state.up.map(t => [t.c, t.row].join('-'))), on = () => p.evaluate(() => hangTime.state.up.indexOf(hangTime.state.sel)), focus = () => p.evaluate(() => document.activeElement.id || document.activeElement.dataset.k || document.activeElement.textContent);
+  assert.equal(await told(), 'Board 5. Two tools to hang. The ball drops at column 6. The can is at column 7, on a shelf at row 14.');
+  await p.focus('#drawer button'); await key('Enter', 'Enter'); const [one, two] = await up(); assert.equal(await on(), 1); assert.match(await told(), /^Wrench, column \d+, row \d+, low end to the right$/);
+  await p.focus('#wall'); await key('['); assert.equal(await on(), 0, 'back to the first'); const at = one.split('-').map(Number); assert.ok((await told()).startsWith(`Wrench, column ${at[0] + 1}, row ${at[1] + 1}, `));
+  await key('ArrowLeft'); const moved = await up(); assert.notEqual(moved[0], one); assert.equal(moved[1], two); assert.ok((await told()).startsWith(`Wrench, column ${+moved[0].split('-')[0] + 1}, row `)); await key('r'); assert.match(await told(), /low end to the right$/);
+  const order = []; for (const k of [']', ']', 'n', '[']) { await key(k); order.push(await on()); } assert.deepEqual(order, [1, 0, 1, 0]);
+  await p.focus('#drawer button'); await key('Enter'); assert.equal(await on(), 1, 'none left in the drawer: on to the next one up'); await key('Enter'); assert.equal(await on(), 0);
+  await p.focus('[data-do="down"]'); await key('Enter'); assert.equal(await told(), 'Wrench taken down.'); assert.equal(await focus(), 'wrench', 'its place in the drawer'); assert.deepEqual(await up(), [two]);
+  // What a miss came to, and a win, and on to the next board.
+  await p.evaluate(() => { hangTime.hang([]); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); assert.equal(await told(), await p.locator('#say').textContent()); assert.ok((await told()).length > 10);
+  await win(p); assert.equal(await told(), 'In the can, washers and all. Drop 2.'); await key('Enter'); assert.equal(await focus(), 'wall'); assert.match(await told(), /^Board 6\. .* The ball drops at column 10\. The can is between columns 7 and 8\. Already up: Wrench, column 10, row 6, low end to the left\.$/);
+  await win(p); await p.click('#result .big'); assert.notEqual(await focus(), 'wall', 'not with a mouse');
+  // How each kind hangs.
+  const hung = [['wrench', 21, 0, 'low end to the left'], ['wrench', 6, 0, 'upright'], ['saw', 0, 0, 'level, teeth down'], ['saw', 0, 1, 'level, teeth up'], ['saw', 6, 0, 'upright, teeth to the left'], ['saw', 3, 0, 'low end to the right, teeth down'], ['hammer', 18, 0, 'head up'], ['hammer', 9, 0, 'head down and to the left'], ['gun', 12, 0, 'blowing to the left'], ['elbow', 0, 0, 'open up and to the right'], ['elbow', 0, 1, 'open down and to the right'], ['elbow', 6, 0, 'open to the right and down'], ['tape', 0, 0, 'square'], ['funnel', 0, 0, ''], ['magnet', 0, 0, '']];
+  await p.evaluate(() => hangTime.openFree()); await p.focus('#wall'); for (const [k, r, f, lie] of hung) { await p.evaluate(t => hangTime.hang([t]), { k, c: 5, row: 7, r, f }); await key(']'); assert.equal((await told()).replace(/^.*?, column 6, row 8(, )?/, ''), lie, `${k} ${r} ${f}`); await key('Escape'); }
+  // Free hang: round to the tin and the can. The can steps over a tool that's in its way.
+  await p.evaluate(() => { hangTime.openFree(); hangTime.hang([{ k: 'wrench', c: 3, row: 14, r: 0, f: 0, s: 0 }, { k: 'tape', c: 6, row: 4, r: 3, f: 0 }]); Object.assign(hangTime.state.board, { drop: 5.5, can: { x: 2, y: 16.2 } }); }); await p.focus('#wall');
+  const round = []; for (let i = 0; i < 5; i++) { await key(']'); round.push(await told()); } assert.deepEqual(round, ['10 mm wrench, column 4, row 15, level', 'Tape measure, column 7, row 5, turned 45 degrees', 'The tin, column 6', 'The can, between columns 2 and 3', '10 mm wrench, column 4, row 15, level']);
+  await key('[', 'ArrowRight'); const can = await p.evaluate(() => hangTime.state.board.can.x); assert.ok(can > 7, `the can is at ${can}`); await key('ArrowLeft'); assert.equal(await p.evaluate(() => hangTime.state.board.can.x), 2); await key('ArrowLeft', 'ArrowLeft', 'ArrowLeft'); assert.equal(await told(), 'That’s as far as it goes.');
+  await key('[', 'ArrowLeft'); assert.equal(await told(), 'The tin, between columns 5 and 6'); await key('Control+z'); assert.equal(await told(), 'Undone. 2 tools up.'); assert.equal(await p.evaluate(() => hangTime.state.board.drop), 5.5);
+  await key('Escape', 'ArrowLeft'); assert.equal(await p.evaluate(() => hangTime.state.board.drop), 5.5, 'let go of');
+  await p.context().close();
+}
+
 // With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
 // no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
 {
