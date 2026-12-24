@@ -455,6 +455,9 @@ function letGo(e, cancelled) {
 }
 addEventListener('pointerup', e => letGo(e, false));
 addEventListener('pointercancel', e => letGo(e, true));
+// A mouse leaves the focus on what it pressed. A button would then keep Space for itself, and the wall would draw a ring
+// round the whole board at the next key. Somebody who got there with Tab keeps their place.
+addEventListener('pointerup', e => { if (e.pointerType === 'mouse') setTimeout(() => { if (document.activeElement?.matches('#app button, #wall')) document.activeElement.blur(); }, 0); });
 
 $('say').addEventListener('click', hush); // read it already
 $('grip').addEventListener('click', e => {
@@ -467,7 +470,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); snd.wake(); undo(!e.shiftKey); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
-  const onButton = e.target.closest?.('button, input, a');
+  const onButton = e.target.closest?.('button, input:not(#beat), a'); // Space means nothing to a slider
   const k = e.key.toLowerCase();
   if (k === ' ' && !onButton) { e.preventDefault(); snd.wake(); press(); return; }
   if (k === 'h') return $('hint').click();

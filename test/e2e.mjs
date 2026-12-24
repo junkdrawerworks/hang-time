@@ -475,6 +475,23 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// With a mouse: drag, Space, look, change something, Space. The button that was pressed doesn't keep Space for itself, and
+// no ring is drawn round the board. Somebody using Tab keeps their place, and Space presses what they're on.
+{
+  const p = await visit({ at: 5, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, met: { wrench: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), { at: spot, middle } = await finger(p);
+  const drag = async (from, to) => { await p.mouse.move(...from); await p.mouse.down(); await p.mouse.move(...to, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(50); };
+  const space = async () => { await p.waitForTimeout(40); await p.keyboard.press('Space'); return p.evaluate(() => [hangTime.state.phase, hangTime.state.up.length, document.querySelector('#wall:focus-visible') ? 'ring' : ''].join()); };
+  await drag(await middle('#drawer button'), await spot(6, 5)); assert.equal(await space(), 'run,1,'); assert.equal(await space(), 'hang,1,');
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 4, row: 6, r: 0, f: 0 }])); await drag(await spot(6, 6.5), await spot(7, 8.5)); assert.equal(await space(), 'run,1,', 'after a drag on the wall'); await space();
+  await p.mouse.click(...await spot(7, 8.5)); await p.click('[data-do="on"]'); assert.equal(await space(), 'run,1,', 'after the swing button'); await space();
+  await p.click('#hint'); assert.equal(await space(), 'run,1,', 'after the outline button'); await space(); assert.equal(await p.evaluate(() => hangTime.state.save.lines[5]), 1);
+  await p.click('#menu'); await p.click('.close'); assert.equal(await space(), 'run,1,', 'after the list'); await space();
+  await p.focus('#hint'); await p.keyboard.press('Tab'); await space(); assert.deepEqual(await p.evaluate(() => [document.activeElement.id, hangTime.state.save.sound, hangTime.state.phase]), ['sound', false, 'hang']);
+  await p.evaluate(() => hangTime.openFree()); const n = await p.evaluate(() => hangTime.state.up.length), balls = () => p.evaluate(() => hangTime.state.balls.length);
+  await p.click('#beat'); await p.keyboard.press('Space'); assert.equal(await balls(), 1, 'from the slider'); await p.focus('#beat'); await p.keyboard.press('Space'); assert.deepEqual([await balls(), await p.evaluate(() => hangTime.state.up.length)], [2, n]);
+  await p.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
