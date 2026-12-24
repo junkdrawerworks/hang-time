@@ -212,3 +212,19 @@ test('nothing about the physics has moved since the boards were made', () => {
   const got = h.digest('hex').slice(0, 12);
   assert.equal(got, readFileSync(new URL('./physics.txt', import.meta.url), 'utf8').trim(), `now ${got}`);
 });
+
+// Nobody hears the tests, so a stand-in for the browser's sound writes down what is started, and when.
+test('two wrenches struck together are two notes, one struck twice in a breath is one, and each is on time', async () => {
+  let started = [], ac; const param = () => { const p = { value: 0, set: [] }; for (const f of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime']) p[f] = (v, t) => { p.set.push([v, t]); }; return p; };
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), threshold: param(), ratio: param(), knee: param(), attack: param(), release: param(), connect: x => x, stop() {}, start(t) { if (this.type) started.push([Math.round(this.frequency.set[0]?.[0]), t]); } });
+  globalThis.window = { AudioContext: class { constructor() { ac = this; } state = 'running'; currentTime = 5; sampleRate = 8000; destination = {}; resume = async () => { this.state = 'running'; }; suspend = async () => { this.state = 'suspended'; }; createBuffer = (_, n) => ({ getChannelData: () => new Float32Array(n) }); createGain = node; createBiquadFilter = node; createBufferSource = node; createOscillator = () => ({ ...node(), type: 'sine' }); createDynamicsCompressor = node; } };
+  const snd = await import('../js/sound.js'), notes = f => { started = []; f(); return started.filter(([hz]) => snd.NOTES.some(n => Math.round(n) === hz)).map(([hz, t]) => [hz, +t.toFixed(3)]); };
+  try {
+    assert.deepEqual(notes(() => snd.hit('steel', 7, { s: 0 }, 0)), [], 'nothing before the first tap'); snd.wake();
+    assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0, 0.002); snd.hit('steel', 7, { s: 4 }, 1, 0.012); snd.hit('steel', 7, { s: 0 }, 0, 0.014); }), [[784, 5.002], [440, 5.012]]);
+    assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0, 0.05); snd.hit('steel', 7, { s: 4 }, 1, 0.05); }), [[784, 5.05]], '45 ms after its own last one');
+    ac.currentTime = 6; assert.deepEqual(notes(() => { snd.hit('ball', 7, null, -4); snd.hit('steel', 7, { s: 1 }, 2); }), [[659, 6]], 'a ball against a ball isn’t a wrench, and doesn’t hush one');
+    ac.currentTime = 7; snd.sleep(); assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0); snd.landed(true); }), [], 'nor is anything saved up while it sleeps');
+    snd.wake(); assert.equal(notes(() => snd.hit('steel', 7, { s: 0 }, 0)).length, 1);
+  } finally { delete globalThis.window; }
+});

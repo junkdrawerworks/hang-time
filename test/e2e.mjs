@@ -245,6 +245,16 @@ async function win(p, n) { // board n with its own answer, or whatever's open
   await q.context().close();
 }
 
+// Two wrenches struck in the same frame are both heard, each at its own place in the frame, and so are two balls that meet.
+{
+  const p = await visit({ at: 'free', met: { free: 1 } }, { before: `(${byHand})(); window.struck = []; { const set = AudioParam.prototype.setValueAtTime; AudioParam.prototype.setValueAtTime = function (v, t) { if (v > 20) struck.push([Math.round(v), t]); return set.call(this, v, t); }; }` });
+  await p.evaluate(() => hangTime.hang([{ k: 'wrench', c: 1, row: 9, r: 0, f: 0, s: 0 }, { k: 'wrench', c: 7, row: 9, r: 0, f: 0, s: 4 }])); await p.tap('#wall', { position: { x: 5, y: 60 } });
+  const struck = places => p.evaluate(places => { hangTime.state.balls.length = 0; window.struck.length = 0; for (const at of places) { hangTime.press(); Object.assign(hangTime.state.balls.at(-1), at); } for (let i = 0; i < 40 && !window.struck.length; i++) step(); return window.struck.slice(); }, places);
+  const both = await struck([{ x: 2.5, y: 6.12 }, { x: 8.5, y: 6.22 }]), at = hz => both.find(([f]) => f === hz)?.[1]; assert.ok(at(784) && at(440), `both: ${both}`); assert.ok(at(784) > at(440) && at(784) - at(440) < 1 / 60, 'the higher ball a moment later');
+  const met = await struck([{ x: 5, y: 5, vx: 3 }, { x: 6.5, y: 5, vx: -3 }]); assert.ok(met.length && !met.some(([f]) => f === 659), `two balls: ${met}`);
+  await p.context().close();
+}
+
 // Two copies open at once, the installed one and a tab: a tap in the one that's behind takes nothing away.
 {
   const a = await visit(); await win(a, 1);

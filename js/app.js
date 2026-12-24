@@ -540,11 +540,14 @@ addEventListener('keydown', e => {
 
 // ---- Dropping the ball -------------------------------------------------------------------------------------------
 
+// A frame's worth of steps is worked out at once, so each knock is heard at its own place in the frame, and all of it one
+// frame late. That's as long as the longest one lately, so that a tune keeps its time when the frames don't.
+let late = 0, due = 0; // due: how long until the step that's being worked out is heard
 function heard(kind, i, surface, speed, b) {
-  if (kind === 'washer') { snd.washer(bits(b.got) - 1); flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 }); return; }
-  if (kind === 'in') { snd.landed(b.got === 7); canV = 1.6 * Math.sign(b.vx || 1); return; }
+  if (kind === 'washer') { snd.washer(bits(b.got) - 1, due); flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 }); return; }
+  if (kind === 'in') { snd.landed(b.got === 7, due); canV = 1.6 * Math.sign(b.vx || 1); return; }
   if (speed < 0.9) { const v = Math.hypot(b.vx, b.vy); if (v > rolled) { rolled = v; rolledOn = surface; } return; }
-  snd.hit(surface, speed, i >= 0 ? world.tools[i] : null);
+  snd.hit(kind === 'ball' ? kind : surface, speed, i >= 0 ? world.tools[i] : null, i, due);
   if (i >= 0) knock(i, speed);
   if (kind === 'can') { if (b.state === 'fall') rim = true; canV += Math.sign(b.vx || 1) * Math.min(1, speed * 0.08); }
 }
@@ -704,9 +707,9 @@ function advance(dt) {
   let busy = !!drag;
   rolled = 0;
   if (world && (phase === 'run' || mode === 'free')) {
-    busy = true; acc = Math.min(acc + dt, 0.1);
+    busy = true; acc = Math.min(acc + dt, 0.1); late = Math.max(dt, late - dt * 0.01);
     while (acc >= DT) {
-      acc -= DT;
+      acc -= DT; due = Math.max(0, late - acc);
       if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
       world.step();
       if (mode !== 'free' && !trail.end) { // the chalk line stops where the ball lands

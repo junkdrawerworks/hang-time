@@ -2,12 +2,6 @@
 let ac = null, out = null, on = true, hiss = null, roll = null, last = new Map();
 let asleep = false, asked = 0; // put to sleep with the page, and when a browser that's holding the sound back was last asked for it
 
-const noise = () => {
-  const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const s = ac.createBufferSource(); s.buffer = b; s.loop = true; s.start();
-  return s;
-};
 // Browsers only allow sound after a tap or a key, so this is called from every one of them: a phone call or Siri can take it
 // away at any time. (Safari has a state of its own for that, 'interrupted'.) With make false it's only asked for again if it
 // has been there before.
@@ -19,7 +13,9 @@ export function wake(make = true) {
     try { ac = new AC(); } catch { return; }
     const squash = ac.createDynamicsCompressor(); squash.threshold.value = -16; squash.ratio.value = 5;
     out = ac.createGain(); out.gain.value = 0.8; out.connect(squash).connect(ac.destination);
-    const bed = (freq, q) => { const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; noise().connect(f).connect(g).connect(out); return { f, g }; };
+    // Four seconds of noise, round and round. One second is short enough to hear it repeat.
+    const noise = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const bed = (freq, q) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(out); s.start(); return { f, g }; };
     hiss = bed(2300, 0.5); roll = bed(500, 1.6);
   }
   if (asleep || ac.state !== 'running') { asleep = false; asked = performance.now(); ac.resume().catch(() => {}); }
@@ -30,8 +26,13 @@ const live = () => on && ac && !asleep && (ac.state === 'running' || performance
 export const setSound = v => { on = v; if (!v) quiet(); };
 export function quiet() { if (ac) for (const b of [hiss, roll]) b.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); }
 
+// When the noise that's being made starts: `at` seconds from now. The game works out a frame's worth of knocks at once, so
+// each one brings its place in the frame, and a tune keeps time however slowly the frames come.
+let start = 0;
+const ready = (at = 0) => { if (!live()) return false; start = ac.currentTime + at; return true; };
+
 function tone(freq, vol, len, { type = 'sine', to = 0, wob = 0, at = 0 } = {}) {
-  const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  const t = start + at, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t);
   if (to) o.frequency.exponentialRampToValueAtTime(to, t + len);
   if (wob) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 6; lg.gain.value = wob; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + len); }
@@ -41,7 +42,7 @@ function tone(freq, vol, len, { type = 'sine', to = 0, wob = 0, at = 0 } = {}) {
 // A struck bar rings at 1, 2.76 and 5.4 times its note, the high ones dying first. That's what makes it sound like metal.
 const bar = (f, v, len, at = 0) => { tone(f, v, len, { at }); tone(f * 2.76, v * 0.4, len * 0.45, { at }); tone(f * 5.4, v * 0.2, len * 0.2, { at }); };
 const tick = (v, freq = 1800, len = 0.03) => {
-  const t = ac.currentTime, s = ac.createBufferSource(), n = Math.ceil(ac.sampleRate * len), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), f = ac.createBiquadFilter(), g = ac.createGain();
+  const t = start, s = ac.createBufferSource(), n = Math.ceil(ac.sampleRate * len), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), f = ac.createBiquadFilter(), g = ac.createGain();
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
   s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.9; g.gain.value = v; s.connect(f).connect(g).connect(out); s.start(t);
 };
@@ -62,22 +63,23 @@ const HIT = {
   head: v => { bar(390, v * 0.4, 0.5); tick(v * 0.4, 2400, 0.02); },
   plate: v => { bar(1180, v * 0.12, 0.35); bar(1570, v * 0.08, 0.25, 0.03); tick(v * 0.3, 3200, 0.03); },
   can: v => { bar(700, v * 0.2, 0.3); tick(v * 0.3, 2200, 0.02); },
+  ball: v => { bar(2350, v * 0.09, 0.09); tick(v * 0.35, 5200, 0.01); }, // one against another: a click, not a note
 };
-export function hit(surface, speed, tool) {
-  if (!live() || speed < 1.2) return;
-  const now = ac.currentTime;
-  if (now - (last.get(surface) ?? -1) < 0.045) return;
-  last.set(surface, now);
+// The same thing struck twice in the same breath is heard once. `who` says which one it was: two wrenches are two notes.
+export function hit(surface, speed, tool, who = '', at = 0) {
+  if (speed < 1.2 || !ready(at)) return;
+  if (start - (last.get(surface + who) ?? -1) < 0.045) return;
+  last.set(surface + who, start);
   HIT[surface]?.(Math.min(1, 0.18 + speed / 17), tool);
 }
-export function washer(n) { if (live()) { bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); } }
-export function landed(all) { // into the can, rattling round
-  if (!live()) return;
+export function washer(n, at) { if (ready(at)) bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); }
+export function landed(all, at) { // into the can, rattling round
+  if (!ready(at)) return;
   [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.3 * 0.72 ** i, 0.3, at));
   (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.17, 0.9, 0.42 + i * 0.1));
 }
-export const thunk = () => { if (live()) { tone(190, 0.25, 0.07, { to: 130 }); tick(0.25, 1500, 0.02); } };
-export const nope = () => { if (live()) tone(140, 0.2, 0.12, { type: 'triangle', to: 100 }); };
+export const thunk = () => { if (ready()) { tone(190, 0.25, 0.07, { to: 130 }); tick(0.25, 1500, 0.02); } };
+export const nope = () => { if (ready()) tone(140, 0.2, 0.12, { type: 'triangle', to: 100 }); };
 // The steady noises: a ball rolling, a saw's teeth, a heat gun running.
 export function bed(rolling, surface, blowing) {
   if (!live()) return;
