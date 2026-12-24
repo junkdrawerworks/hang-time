@@ -84,6 +84,9 @@ function strip() {
   $('grip').hidden = !sel || !!telling;
   $('loose').hidden = !!sel || !!telling || mode !== 'free';
   $('say').hidden = !telling && (!!sel || mode === 'free');
+  // A board that's done has a way on from it, whenever nothing else is happening there.
+  $('onward').hidden = mode !== 'board' || save.got[id] === undefined || !!sel || phase !== 'hang';
+  $('onward').textContent = +id === BOARDS.length ? 'All boards' : 'Next board';
 }
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -202,8 +205,10 @@ const learning = () => mode === 'board' && id === '1' && save.got[1] === undefin
 const FOLLOW = 'Drag the wrench up onto its outline, then tap Drop.';
 function greet() {
   const fresh = board.bag.find(k => !save.met[k]);
-  if (learning()) say(FOLLOW);
-  else if (id === '2' && save.got[2] === undefined) say('Pull the yellow handle, or tap the tool again, to swing it.');
+  const got = mode === 'board' ? save.got[id] : undefined, missing = 3 - bits(got ?? 0);
+  if (got !== undefined) say(missing ? `You’ve done this one. ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.` : 'You’ve done this one, washers and all.');
+  else if (learning()) say(FOLLOW);
+  else if (id === '2') say('Pull the yellow handle, or tap the tool again, to swing it.');
   else if (fresh) say(DOES[fresh]);
   else if (id === '3') say('Stuck? The dashed button up top paints an outline where a tool goes.');
   else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
@@ -461,6 +466,7 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => {
 for (const type of ['pointerup', 'click']) addEventListener(type, e => { if (byMouse && (e.detail || type === 'pointerup') && document.activeElement?.matches('#app button, #wall')) document.activeElement.blur(); });
 
 $('say').addEventListener('click', hush); // read it already
+$('onward').addEventListener('click', e => { if (soon(e, 'board')) return; snd.wake(); mark('board'); if (+id === BOARDS.length) open(); else openBoard(+id + 1); });
 $('grip').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || !sel) return;

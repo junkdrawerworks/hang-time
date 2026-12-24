@@ -536,6 +536,19 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// A board that's done has a way on from it: after another go, and the next time the game is opened.
+{
+  const p = await visit({ at: 12, got: { 12: 3 }, met: { wrench: 1, saw: 1 } }), words = () => p.evaluate(() => [...document.querySelectorAll('#say, #onward')].filter(e => !e.hidden).map(e => e.textContent).join(' | '));
+  const miss = async () => { await p.evaluate(() => { hangTime.hang([]); hangTime.press(); }); assert.equal(await p.isVisible('#onward'), false, 'not during a run'); await p.waitForFunction(() => hangTime.state.phase !== 'run', null, { timeout: 25000 }); };
+  assert.equal(await words(), 'You’ve done this one. One washer still up there. | Next board');
+  await win(p); assert.equal(await p.isVisible('#onward'), false, 'the card has one'); await p.tap('#result .plain'); assert.equal(await words(), 'The chalk line is the run that worked. | Next board');
+  await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await words(), 'You’ve done this one, washers and all. | Next board');
+  await miss(); assert.match(await words(), /^On the bench.* \| Next board$/); await p.tap('#drawer button'); assert.equal(await words(), '', 'nor with a tool selected');
+  await p.keyboard.press('Escape'); await p.tap('#onward'); assert.equal(await p.evaluate(() => hangTime.state.id), '13'); assert.equal(await p.isVisible('#onward'), false, 'board 13 is still to do');
+  await p.evaluate(() => { hangTime.state.save.got[80] = 7; hangTime.openBoard(80); }); await breath(p); await p.tap('#onward'); assert.equal(await p.isVisible('#sheet'), true, 'from the last board, to the list');
+  await p.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit(null, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
