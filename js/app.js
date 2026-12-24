@@ -539,7 +539,7 @@ const offHandle = (x, y) => { const h = sel && handleOf(sel); return h ? Math.hy
 const missed = (e, x, y) => e.pointerType !== 'mouse' && offHandle(x, y) < px(34); // a finger that meant the handle: it doesn't let go of the tool
 // A new first finger, or the mouse again, with something still in the hand: the end of that drag never came.
 let byMouse = false;
-for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => snd.wake(), true); // browsers let some of these start the sound, and not the same ones
+for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => { snd.wake(); stir(); }, true); // browsers let some of these start the sound, and not the same ones
 addEventListener('pointerdown', e => { byMouse = e.pointerType === 'mouse'; if (e.isPrimary) { callOff(); justDragged = false; } }, true);
 cv.addEventListener('pointerdown', e => {
   if (e.button || drag) return;
@@ -948,8 +948,27 @@ $('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSo
 // Keep dropping has a button in the strip and a small one beside the swing buttons, which stand there while a tool is
 // selected: most of the time, to somebody who's making a tune.
 const drips = document.querySelectorAll('.drip');
-function rain(yes) { dripping = yes; for (const b of drips) b.setAttribute('aria-pressed', yes); }
+function rain(yes) { dripping = yes; for (const b of drips) b.setAttribute('aria-pressed', yes); stayUp(); }
 for (const b of drips) b.addEventListener('click', () => { touched(); rain(!dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
+// A phone that's left alone goes to sleep, and the tune with it. So while balls keep dropping and the game is in sight the
+// phone is asked to stay awake, for ten minutes after the last touch and no longer, to spare the battery. Coming back to the
+// game counts as a touch. Not every browser can ask, and any phone may say no: then it goes to sleep as it always has.
+const AWAKE = 10 * 60000; // ms
+let lock = null, asking = 0, stirred = 0, doze = 0; // asking: 1 while the phone is being asked, 2 if there's been another touch since
+function stir() { stirred = performance.now(); if (dripping) stayUp(); }
+async function stayUp() {
+  clearTimeout(doze);
+  const left = dripping && !document.hidden ? stirred + AWAKE - performance.now() : 0, had = lock;
+  if (left <= 0) { lock = null; try { await had?.release(); } catch { /* it has gone already */ } return; }
+  doze = setTimeout(stayUp, left);
+  if (had) return;
+  if (asking) { asking = 2; return; }
+  asking = 1;
+  let got = null;
+  try { got = lock = await navigator.wakeLock.request('screen'); got.addEventListener('release', () => { if (lock === got) lock = null; }); } catch { /* it can't, or it won't */ }
+  const again = got || asking === 2; asking = 0;
+  if (again) stayUp(); // the balls may have been stopped meanwhile, or the touch that counts has only come now
+}
 function showBeat() {
   const s = (+$('beat').value).toFixed(1); $('secs').textContent = $('big').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds');
   if (dripping) nextDrip = Math.min(nextDrip, Math.max(world.t, lastDrip + +s)); // a shorter time counts from the last ball, not from the next
@@ -1195,7 +1214,7 @@ function fit() {
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);
 for (const turned of [wideLayout, matchMedia('(orientation: portrait)')]) turned.addEventListener('change', callOff);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (landed()) done(); snd.sleep(); then = 0; } else { snd.wake(false); lookedAt(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (landed()) done(); snd.sleep(); stayUp(); then = 0; } else { snd.wake(false); stir(); lookedAt(); } });
 addEventListener('pagehide', () => { if (landed()) done(); });
 addEventListener('pageshow', lookedAt); addEventListener('focus', lookedAt);
 function lookedAt() { catchUp(); newDay(); }

@@ -1317,6 +1317,33 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
   await p.context().close();
 }
 
+// While balls keep dropping the phone is asked to stay awake, once, and it's let go when they stop, when something else is
+// opened, when the game goes out of sight, and ten minutes after the last touch. A stand-in for the phone counts it. One that
+// can't be asked, or says no, or takes its time, changes nothing.
+{
+  const phone = says => `window.awake = { asked: 0, held: 0, says: '${says}', wait: [] }; Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async type => {
+    awake.asked++; if (awake.says === 'later') await new Promise(done => awake.wait.push(done)); if (type !== 'screen' || awake.says === 'no' || document.hidden) throw new DOMException('no', 'NotAllowedError');
+    const l = new EventTarget(); l.released = false; l.release = async () => { if (!l.released) { l.released = true; awake.held--; l.dispatchEvent(new Event('release')); } }; awake.held++; awake.last = l; return l; } } });
+    window.sight = yes => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => !yes }); if (!yes && awake.last) awake.last.release(); document.dispatchEvent(new Event('visibilitychange')); };`;
+  const start = says => visit({ at: 'free', met: { free: 1 } }, { before: says && phone(says), deviceScaleFactor: 1 }), now = async p => { await p.waitForTimeout(30); return p.evaluate(() => [awake.asked, awake.held, document.getElementById('drip').getAttribute('aria-pressed')].join()); };
+  const p = await start('yes'); await p.tap('#drop'); assert.equal(await now(p), '0,0,false', 'one ball isn’t a tune');
+  await p.tap('#drip'); assert.equal(await now(p), '1,1,true'); await p.tap('#drop'); await p.tap('#drawer button'); assert.equal(await now(p), '1,1,true', 'asked once, whatever is touched'); await p.tap('#rain'); assert.equal(await now(p), '1,0,false', 'stopped');
+  await p.tap('#rain'); assert.equal(await now(p), '2,1,true'); await p.tap('#menu'); assert.equal(await now(p), '2,0,false', 'the list'); await p.tap('.close'); await p.keyboard.press('Escape'); await p.tap('#drip'); assert.equal(await now(p), '3,1,true'); await p.evaluate(() => hangTime.openBoard(1)); assert.equal(await now(p), '3,0,false', 'a board');
+  // Out of sight and back: the balls go on, and it's asked again.
+  await p.evaluate(() => hangTime.openFree()); await p.tap('#drip'); await p.evaluate(() => sight(false)); assert.equal(await now(p), '4,0,true'); await p.tap('#drawer button'); assert.equal(await now(p), '4,0,true', 'not while it’s out of sight'); await p.evaluate(() => sight(true)); assert.equal(await now(p), '5,1,true');
+  // The phone takes it back itself (its battery is low, say): not again until the next touch.
+  await p.evaluate(() => awake.last.release()); assert.equal(await now(p), '5,0,true'); await p.tap('#drawer button'); assert.equal(await now(p), '6,1,true');
+  // Ten minutes after the last touch, whatever that was, and then with the next one.
+  await p.clock.install(); await p.keyboard.press('m'); await p.clock.fastForward('09:50'); assert.equal(await now(p), '6,1,true'); await p.keyboard.press('m'); await p.clock.fastForward('09:50'); assert.equal(await now(p), '6,1,true', 'from the last one'); await p.clock.fastForward('00:11'); assert.equal(await now(p), '6,0,true', 'the tune goes on, and the phone may sleep');
+  await p.clock.fastForward('30:00'); assert.equal(await now(p), '6,0,true'); await p.keyboard.press('m'); assert.equal(await now(p), '7,1,true'); await p.context().close();
+  // It says yes late: after the balls have been stopped, it's let go. It says no: the next touch asks again, and nothing else does.
+  const q = await start('later'); await q.tap('#drip'); await q.tap('#drip'); assert.equal(await now(q), '1,0,false'); await q.evaluate(() => { awake.says = 'yes'; awake.wait.pop()(); }); assert.equal(await now(q), '1,0,false');
+  await q.evaluate(() => { awake.says = 'no'; }); await q.tap('#drip'); const n = +(await now(q)).split(',')[0]; assert.ok(n > 1); await q.waitForTimeout(300); assert.equal(await now(q), `${n},0,true`); await q.evaluate(() => { awake.says = 'yes'; }); await q.tap('#drop'); assert.match(await now(q), /,1,true$/); await q.context().close();
+  const late = await start('later'); await late.tap('#drip'); await late.tap('#drop'); assert.equal(await now(late), '1,0,true'); await late.evaluate(() => { awake.says = 'no'; awake.wait.pop()(); }); assert.equal(await now(late), '2,0,true', 'touched again before the no came: once more'); await late.context().close();
+  // A browser that has never heard of it plays on.
+  const r = await visit({ at: 'free', met: { free: 1 } }, { before: `Object.defineProperty(navigator, 'wakeLock', { value: undefined });` }); await r.tap('#drip'); await r.waitForTimeout(100); assert.ok(await r.evaluate(() => hangTime.state.balls.length)); await r.tap('#drip'); await r.context().close();
+}
+
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
   const p = await visit({ met: { free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false, permissions: ['clipboard-read', 'clipboard-write'] });
