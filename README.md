@@ -61,7 +61,7 @@ The boards only work if the ball does the same thing on every phone, so `js/sim.
 - `js/draw.js`: the board, the tools, the can and the ball, all drawn in code.
 - `js/sound.js`: every clink and thud, also made in code.
 - `js/app.js`: dragging, dropping, the drawer, the list of boards.
-- `js/save.js`: what's kept between visits, and how a save from an older release is read.
+- `js/save.js`: what's kept between visits, how a save from an older release is read, and how two copies of the game that are open at once share it.
 - `js/boards.js`, `js/daily.js`: the boards. `js/code.js` packs one into a short string.
 - `js/edge-guard.js`: keeps a drag near the side of a phone's screen from counting as Back.
 - `tools/mine.mjs`, `tools/measure.mjs`, `tools/player.mjs`, `tools/curate.mjs`: where the boards come from, as above.

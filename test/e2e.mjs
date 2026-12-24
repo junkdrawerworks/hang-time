@@ -178,6 +178,65 @@ s = await state(); assert.deepEqual([s.id, s.up.length, s.up[0].c], ['2', 1, 4])
   await old.close();
 }
 
+// ---- What's kept ----
+// A browser of its own, with a save in it (or the text of one). `before` runs before the game does, on every page.
+const KEY = 'hang-time.v1';
+async function visit(save, { url = base, before, ...options } = {}) {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, serviceWorkers: 'block', ...options });
+  if (save) await c.addInitScript(([k, s]) => { if (!sessionStorage.there && !localStorage.getItem(k)) localStorage.setItem(k, s); sessionStorage.there = 1; }, [KEY, typeof save === 'string' ? save : JSON.stringify(save)]);
+  if (before) await c.addInitScript(before);
+  return another(c, url);
+}
+async function another(c, url = base) { // one more copy of the game in the same browser
+  const p = await c.newPage();
+  p.on('pageerror', e => problems.push(e.message));
+  await p.goto(url); await p.waitForFunction(() => window.hangTime);
+  return p;
+}
+const keptIn = p => p.evaluate(k => JSON.parse(localStorage.getItem(k)), KEY);
+async function win(p, n) { // board n with its own answer, or whatever's open
+  await p.evaluate(n => { if (n) hangTime.openBoard(n); hangTime.hang(hangTime.state.board.sol); hangTime.press(); }, n);
+  await p.waitForFunction(() => hangTime.state.phase === 'won', null, { timeout: 25000 });
+}
+
+// Two copies open at once, the installed one and a tab: a tap in the one that's behind takes nothing away.
+{
+  const a = await visit(); await win(a, 1);
+  const b = await another(a.context());
+  await a.bringToFront(); await win(a, 2); await win(a, 3);
+  await b.bringToFront(); await b.tap('#sound');
+  assert.deepEqual((await keptIn(b)).got, { 1: 7, 2: 7, 3: 7 }, 'the washers won in the other copy');
+  assert.deepEqual(await b.evaluate(() => [hangTime.state.save.got[3], hangTime.state.save.sound]), [7, false]);
+  // What's hanging is as it was last left, in both.
+  await b.evaluate(() => { hangTime.openBoard(3); hangTime.hang([]); });
+  await a.bringToFront(); await a.evaluate(() => { hangTime.openBoard(3); });
+  await b.bringToFront(); await b.evaluate(() => hangTime.hang(hangTime.state.board.sol));
+  await a.waitForFunction(() => hangTime.state.up.length === 1);
+  await a.bringToFront(); await a.tap('#sound');
+  assert.ok((await keptIn(a)).up[3].length > 3, 'the other copy’s tools are still up');
+  await a.context().close();
+}
+
+// A save with something wrong in it still opens. One that can't be read at all is put by, not written over.
+for (const [bad, id] of [['{"at":13,"got":null,"up":null,"lines":null,"drops":null,"met":null,"day":null}', '13'], ['{"at":13,"got":{"1":7},"up":{"13":5}}', '13'], ['{"at":13.5,"got":{"1":7}}', '14'], ['{"at":13,"got":{"1":7,"2":', '1']]) {
+  const p = await visit(bad);
+  assert.equal(await p.evaluate(() => hangTime.state.id), id, bad);
+  await p.tap('#drop'); assert.equal(await p.evaluate(() => hangTime.state.phase), 'run'); await p.tap('#drop');
+  await p.tap('#menu'); assert.equal(await p.isVisible('#sheet .card'), true);
+  assert.equal(await p.evaluate(k => localStorage.getItem(k), KEY + '.damaged'), id === '1' ? bad : null);
+  await p.context().close();
+}
+
+// Where nothing can be kept, it plays, and says so once.
+for (const before of [() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; }, () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }); }]) {
+  const p = await visit(null, { before });
+  const said = () => p.locator('#say').innerText(), lost = /^This browser isn’t keeping your boards, so they’ll be gone when you close it\.$/;
+  assert.doesNotMatch(await said(), lost);
+  await win(p, 1); await p.tap('#result .big'); assert.match(await said(), lost);
+  await win(p, 2); await p.tap('#result .big'); assert.doesNotMatch(await said(), lost);
+  await p.context().close();
+}
+
 // Every kind of tool can be dragged out onto the wall in Free hang, and balls keep coming.
 await page.evaluate(() => { hangTime.openFree(); hangTime.hang([]); });
 for (const kind of ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer']) {

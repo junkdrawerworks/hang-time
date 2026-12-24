@@ -1,28 +1,72 @@
-// What's kept between visits, and how to read what an older release kept. Nothing in here touches the page, so the unit
-// tests can run it.
+// What's kept between visits, how to read what an older release kept, and how two copies of the game that are open at
+// once share it. Nothing in here touches the page, so the unit tests can run it.
 //
 // got: board → which washers, on its best run (bits). up: board → what's hanging. lines: board → outlines shown.
 // drops: board → drops so far. won: board → how many the first win took (see firstWin). set: which release's boards the
-// numbers mean (SET in js/boards.js).
+// numbers mean (SET in js/boards.js). at: what's open, a board's number, 'day' or 'free'.
+//
+// Something new in here needs a line in read(), which has to cope with anything, and a rule in fold().
 import { SET, REDONE } from './boards.js';
 
 export const KEY = 'hang-time.v1';
+export const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1); // how many washers
 const fresh = () => ({ set: SET, at: 1, got: {}, up: {}, lines: { 1: 1 }, drops: {}, won: {}, met: {}, day: {}, sound: true, free: '' });
+const KNOWN = Object.keys(fresh());
 const isMap = x => !!x && typeof x === 'object' && !Array.isArray(x);
+const isNumber = x => typeof x === 'number' && Number.isFinite(x);
+const parse = text => { try { const x = JSON.parse(text); return isMap(x) ? x : null; } catch { return null; } };
+const setOf = had => (had?.set >= 1 ? had.set : 1); // the first release kept no set
+
+// Whether there's something in the stored text that isn't a save: half a file, say. It's put by before it's written over.
+export const damaged = text => !!text && !parse(text);
 
 // The save in the stored text, brought up to these boards. Where a board has been remade under its number, the tools on
 // it, its outlines and its count of drops belong to the old one, so they go: the new one would open with its answer
-// painted on it. The washers always stay.
+// painted on it. The washers always stay. Whatever isn't the shape it should be is left out, so nothing in the text can
+// stop the game from opening.
 export function read(text, set = SET, redone = REDONE) {
-  let had = null;
-  try { had = JSON.parse(text); } catch { /* not a save */ }
-  if (!isMap(had)) return { ...fresh(), set };
-  const save = { ...fresh(), ...had }, from = had.set >= 1 ? had.set : 1; // the first release kept no set
-  for (const k of ['got', 'up', 'lines', 'drops', 'won', 'met', 'day']) if (!isMap(save[k])) save[k] = {};
+  const had = parse(text), save = { ...fresh(), set, ...had }, from = had ? setOf(had) : set;
+  const only = (k, ok) => { save[k] = isMap(save[k]) ? { ...save[k] } : {}; for (const n of Object.keys(save[k])) if (!ok(save[k][n])) delete save[k][n]; };
+  for (const k of ['got', 'lines', 'drops', 'won']) only(k, isNumber);
+  only('up', x => typeof x === 'string'); only('met', x => !!x); only('day', isMap);
+  for (const [n, d] of Object.entries(save.day)) { save.day[n] = { ...d }; for (const k of ['drops', 'got']) if (!isNumber(d[k])) delete save.day[n][k]; }
+  if (typeof save.free !== 'string') save.free = '';
+  if (typeof save.sound !== 'boolean') save.sound = true;
+  if (save.at !== 'day' && save.at !== 'free') save.at = Math.max(1, Math.round(+save.at) || 1);
   for (const s of Object.keys(redone)) if (s > from) for (const n of redone[s]) for (const k of ['up', 'lines', 'drops', 'won']) delete save[k][n];
   save.lines[1] ??= 1;
   save.set = Math.max(from, set);
   return save;
+}
+
+// Folds in what's stored now, which another copy of the game may have written since this page read it: the installed one
+// and a tab share it, and both stay open for days. Nothing that was won goes. What's hanging is as whoever moved it last
+// left it. `mine` says which walls this page has changed: true until that's been written, then false.
+export function fold(save, text, mine = new Map(), set = SET, redone = REDONE) {
+  const had = parse(text);
+  if (!had) return;
+  const other = read(text, set, redone);
+  // An older release writes everything back as it first read it, so its walls don't count where this page has its own.
+  // From a newer one it's the other way round: this page's counts and walls may be from boards that aren't there now.
+  const behind = setOf(had) < save.set, ahead = other.set > save.set;
+  if (ahead) { for (const k of ['up', 'lines', 'drops', 'won']) save[k] = {}; save.set = other.set; }
+  const ours = k => !ahead && (mine.get(k) || (behind && mine.has(k)));
+  for (const n of Object.keys(other.got)) if (save.got[n] === undefined || bits(other.got[n]) > bits(save.got[n])) save.got[n] = other.got[n];
+  for (const k of ['lines', 'drops']) for (const n of Object.keys(other[k])) save[k][n] = Math.max(save[k][n] ?? 0, other[k][n]);
+  for (const n of Object.keys(other.won)) save.won[n] = Math.min(save.won[n] ?? Infinity, other.won[n]);
+  for (const n of Object.keys(other.up)) if (!ours(n)) save.up[n] = other.up[n];
+  for (const n of Object.keys(other.day)) save.day[n] = oneDay(save.day[n] ?? {}, other.day[n]);
+  Object.assign(save.met, other.met);
+  if (other.free && !ours('free')) save.free = other.free;
+  for (const k of Object.keys(other)) if (!KNOWN.includes(k)) save[k] = other[k]; // a newer release's, kept for it
+}
+// One day's board, played in both: done if either did it, in the fewest drops, with the better run's washers.
+function oneDay(a, b) {
+  const best = bits(b.got) > bits(a.got) ? b : a, d = { ...a, ...b };
+  if (a.done || b.done) d.done = true;
+  if (a.drops && b.drops) d.drops = Math.min(a.drops, b.drops);
+  if (best.got !== undefined) d.got = best.got;
+  return d;
 }
 
 // Board n is in the can: how many drops the first win took is kept once and never changes, because the count itself goes

@@ -7,7 +7,7 @@ import { run, misfit, RING, TOOLS, World, W, R, BENCH, CAN, COLS, ROWS } from '.
 import { pack, unpack, packTool, unpackTool } from '../js/code.js';
 import { BOARDS, CHAPTERS, SET, REDONE } from '../js/boards.js';
 import { DAILY, DAY_ONE } from '../js/daily.js';
-import { read, firstWin } from '../js/save.js';
+import { read, fold, damaged, firstWin } from '../js/save.js';
 
 const all = [...BOARDS.map((c, i) => [`board ${i + 1}`, c]), ...DAILY.map((c, i) => [`day ${i + 1}`, c])];
 
@@ -82,6 +82,57 @@ test('the first win keeps how many drops it took, once', () => {
   s.drops[15] = 2; firstWin(s, '15'); s.drops[15] = 3; firstWin(s, '15'); assert.equal(s.won[15], 2);
   assert.deepEqual(read(JSON.stringify(s)).won, { 13: 4, 15: 2 });
   assert.deepEqual(read(JSON.stringify(s), SET + 1, { ...REDONE, [SET + 1]: [15] }).won, { 13: 4 }, 'and goes when the board is remade again');
+});
+test('two copies open at once: nothing that was won goes, and what’s hanging is as it was last left', () => {
+  const page = x => read(JSON.stringify({ set: SET, ...x })), into = (a, b, mine) => { fold(a, JSON.stringify({ set: SET, ...b }), mine); return a; };
+  // The one that did it: a page open since board 2, and a save that has got to board 5.
+  const s = into(page({ at: 3, sound: false, got: { 1: 7, 2: 3 }, drops: { 1: 1, 2: 9 }, won: { 2: 4 }, lines: { 1: 1, 2: 1 }, met: { wrench: 1 } }),
+    { at: 6, sound: true, got: { 1: 1, 2: 5, 3: 7, 4: 0, 5: 7 }, drops: { 2: 2, 5: 3 }, won: { 2: 6, 5: 3 }, lines: { 1: 1, 2: 2 }, met: { saw: 1 } });
+  assert.deepEqual(s.got, { 1: 7, 2: 3, 3: 7, 4: 0, 5: 7 }, 'the run with more washers');
+  assert.deepEqual([s.drops, s.won, s.lines, s.met], [{ 1: 1, 2: 9, 5: 3 }, { 2: 4, 5: 3 }, { 1: 1, 2: 2 }, { wrench: 1, saw: 1 }]);
+  assert.deepEqual([s.at, s.sound], [3, false], 'where this page is, and its sound, are its own');
+  // Walls: the stored one, unless this page has changed that one since it last wrote.
+  const walls = { up: { 5: 'theirs', 6: 'theirs' }, free: 'theirs' }, own = { up: { 5: 'ours', 6: 'ours', 7: 'ours' }, free: 'ours' };
+  let w = into(page(own), walls, new Map([['5', true], ['6', false]]));
+  assert.deepEqual([w.up, w.free], [{ 5: 'ours', 6: 'theirs', 7: 'ours' }, 'theirs']);
+  w = into(page(own), walls, new Map([['free', true]]));
+  assert.deepEqual([w.up, w.free], [{ 5: 'theirs', 6: 'theirs', 7: 'ours' }, 'ours']);
+  assert.equal(into(page(own), { free: '' }).free, 'ours');
+  // Days: done in either, in the fewest drops.
+  const day = (a, b) => into(page({ day: { x: a } }), { day: { x: b } }).day.x;
+  assert.deepEqual(day({ done: true, drops: 4, got: 7 }, { done: true, drops: 2, got: 1 }), { done: true, drops: 2, got: 7 });
+  assert.deepEqual(day({ done: true, drops: 2, got: 1 }, { done: true, drops: 4, got: 7 }), { done: true, drops: 2, got: 7 });
+  assert.deepEqual([day({}, { done: true, drops: 4, got: 0 }), day({ done: true, drops: 4, got: 0 }, {})], Array(2).fill({ done: true, drops: 4, got: 0 }));
+  // Doing it twice changes nothing, and text that isn't a save is left alone.
+  for (const x of [s, w]) { const once = structuredClone(x); fold(x, JSON.stringify(x)); assert.deepEqual(x, once); for (const no of [null, '', '{"got":{"9":7}', '7']) fold(x, no); assert.deepEqual(x, once); }
+  // Something a newer release keeps, that this one has never heard of, comes along.
+  assert.equal(into(page({}), { later: 'x' }).later, 'x');
+});
+test('an old copy left open can’t bring a remade board’s tools and outlines back', () => {
+  const redone = { 2: [2], 3: [3] }, old = { up: { 1: 'old', 2: 'old', 3: 'old' }, lines: { 1: 1, 2: 1, 3: 2 }, drops: { 1: 5, 2: 40, 3: 40 }, got: { 1: 7, 2: 7, 3: 7, 4: 7 }, free: 'old' };
+  // The first release writes back all it had, with no set. Its washers count, and so do its walls where this page has none.
+  const now = read(JSON.stringify({ set: 3, up: { 1: 'new', 2: 'new' }, drops: { 1: 2, 2: 3 }, won: { 2: 3 }, free: 'new' }), 3, redone);
+  fold(now, JSON.stringify(old), new Map([['1', false], ['free', false]]), 3, redone);
+  assert.deepEqual([now.up, now.lines, now.drops, now.won, now.free, now.set], [{ 1: 'new', 2: 'new' }, { 1: 1 }, { 1: 5, 2: 3 }, { 2: 3 }, 'new', 3]);
+  assert.deepEqual(now.got, old.got);
+  // And the other way round: this page is the old copy, and the save has moved on to boards it doesn't know.
+  const behind = read(JSON.stringify({ ...old, set: 2, won: { 3: 2 } }), 2, { 2: [2] });
+  fold(behind, JSON.stringify(now), new Map([['3', true]]), 2, { 2: [2] });
+  assert.deepEqual([behind.up, behind.lines, behind.drops, behind.won, behind.got, behind.set], [now.up, now.lines, now.drops, now.won, now.got, 3]);
+});
+test('a damaged save opens with whatever in it is still good', () => {
+  const good = { set: SET, at: 13, got: { 1: 7, 12: 3 }, up: { 13: 'w46n0' }, lines: { 1: 1 }, drops: { 1: 1, 13: 2 }, won: { 12: 4 }, met: { wrench: 1 }, day: { '2026-12-24': { done: true, drops: 3, got: 3 } }, sound: true, free: '3.5|9,16.2|||s4610|' };
+  const fine = read(JSON.stringify(good));
+  const empty = { got: {}, up: {}, lines: { 1: 1 }, drops: {}, won: {}, met: {}, day: {} };
+  for (const k of Object.keys(empty)) for (const bad of [null, 3, 'x', [], true]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad })), { ...fine, [k]: empty[k] }, `${k}: ${JSON.stringify(bad)}`);
+  for (const [k, bad, now] of [
+    ['up', { 13: 'w46n0', 14: 5, 15: null, 16: ['w46n0'] }, good.up], ['got', { 1: 7, 12: 3, 13: null, 14: 'x' }, good.got], ['lines', { 1: null, 13: {} }, { 1: 1 }],
+    ['day', { ...good.day, '2026-12-25': null, '2026-12-26': 7, '2026-12-27': { done: true, drops: null, got: 'x' } }, { ...good.day, '2026-12-27': { done: true } }],
+    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'],
+    ['free', 7, ''], ['free', null, ''], ['sound', 'yes', true], ['sound', false, false], ['set', null, SET], ['set', 'x', SET],
+  ]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad }))[k], now, `${k}: ${JSON.stringify(bad)}`);
+  for (const half of [JSON.stringify(good).slice(0, 90), 'null', '[]', '7', '"x"', '{']) { assert.ok(damaged(half)); assert.deepEqual(read(half), read(null)); }
+  for (const none of [null, '', '{}', JSON.stringify(good)]) assert.ok(!damaged(none));
 });
 test('the list of remade boards is in order, and leaves out the ones from launch night', () => {
   for (const [s, list] of Object.entries(REDONE)) { assert.ok(s >= 2 && s <= SET); assert.ok(list.length && list.every((n, i) => n >= 1 && n <= BOARDS.length && !(list[i - 1] >= n))); }

@@ -3,7 +3,7 @@ import { Painter, icon, VIEW, MIDDLE } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
-import { KEY, read, firstWin } from './save.js';
+import { KEY, bits, read, fold, damaged, firstWin } from './save.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
 
@@ -28,12 +28,23 @@ const WONT = { off: 'It has to hang inside the frame.', hook: 'There’s no peg 
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
 // ---- What's kept (js/save.js says what each part is) -------------------------------------------------------------
-let stored = null;
-try { stored = localStorage.getItem(KEY); } catch { /* not allowed to look */ }
-const save = read(stored);
-const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private window: play on */ } };
+const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; /* not allowed to look */ } };
+const save = read(stored()), mine = new Map(); // mine: see fold()
+let seen = null;          // the stored text this page has already folded in, or wrote itself
+let keeping = true;       // whether the browser takes it
+let lost = '';            // 'say' once a win hasn't been kept, 'said' once they know
+function keep() {
+  const now = stored();
+  if (now !== seen) {
+    if (damaged(now)) try { localStorage.setItem(KEY + '.damaged', now); } catch { /* no room for it */ }
+    fold(save, now, mine);
+  }
+  const text = JSON.stringify(save);
+  try { localStorage.setItem(KEY, text); } catch { keeping = false; return; } // no room, or not allowed: play on
+  keeping = true; seen = text;
+  for (const k of mine.keys()) mine.set(k, false);
+}
 keep(); // an older save goes back the way it was read
-const bits = m => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
 
 // ---- What's going on -------------------------------------------------------------------------------------------
 let mode = 'board';       // 'board', 'day' or 'free'
@@ -47,6 +58,7 @@ let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, ac
 let jig = new Map(), canJig = 0, canV = 0, flying = [], rolled = 0, rolledOn = '';
 let dripping = false, nextDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
+let was = '';             // the wall as it was last kept, packed
 
 const cv = $('wall'), painter = new Painter(cv);
 
@@ -74,11 +86,9 @@ function openDay() {
 }
 function openFree(code) {
   mode = 'free'; id = 'free'; save.at = 'free';
-  const b = unpack(code || save.free || FIRST_WALL) ?? unpack(FIRST_WALL);
-  board = { ...b, can: b.can ?? { x: 10, y: BENCH }, fixed: [], bag: [], sol: [], washers: [] };
+  board = { drop: 5.5, can: { x: 10, y: BENCH }, fixed: [], bag: [], sol: [], washers: [] };
   reset();
-  up = [];
-  for (const t of b.sol) if (!misfit(t, up, board.can)) up.push(t);
+  putUp([code, save.free].find(c => c && unpack(c)) ?? FIRST_WALL);
   $('where').textContent = 'Free hang';
   dress();
   say('');
@@ -89,12 +99,17 @@ const FIRST_WALL = '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|
 function start(b) {
   board = b;
   reset();
-  up = [];
-  const bag = [...b.bag];
-  for (const t of (save.up[id] ?? '').split(',').map(unpackTool)) {
-    if (t && bag.includes(t.k) && !misfit(t, [...b.fixed, ...up], b.can)) { up.push(t); bag.splice(bag.indexOf(t.k), 1); }
-  }
+  putUp(save.up[id] ?? '');
   dress();
+}
+// The wall as a short string: only the tools on a board, and where the tin and the can are too in Free hang.
+const wall = () => mode === 'free' ? pack({ drop: board.drop, can: board.can, sol: up }) : up.map(packTool).join();
+function putUp(code) { // hang what one of those says, as far as it fits
+  const free = mode === 'free', bag = [...board.bag], b = free ? unpack(code) : { sol: code.split(',').map(unpackTool) };
+  if (free) { board.drop = b.drop; board.can = b.can ?? board.can; }
+  up = [];
+  for (const t of b.sol) if (t && (free || bag.includes(t.k)) && !misfit(t, others(t), board.can)) { up.push(t); if (!free) bag.splice(bag.indexOf(t.k), 1); }
+  was = wall();
 }
 function reset() {
   sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
@@ -103,9 +118,22 @@ function reset() {
   snd.quiet();
 }
 function remember() {
-  if (mode === 'free') save.free = pack({ drop: board.drop, can: board.can, sol: up });
-  else save.up[id] = up.map(packTool).join();
+  const now = wall();
+  if (now === was) return;
+  was = now;
+  if (mode === 'free') save.free = now; else save.up[id] = now;
+  mine.set(id, true);
   keep();
+}
+// Another copy of the game may have kept something since: fold it in, and show it.
+function catchUp() {
+  const now = stored();
+  if (!now || now === seen || damaged(now)) return;
+  fold(save, now, mine); seen = now;
+  const kept = mode === 'free' ? save.free || was : save.up[id] ?? was;
+  if (kept !== was && phase === 'hang' && !drag) { sel = null; putUp(kept); if (mode === 'free' && world) refit(); }
+  dress();
+  if (!$('sheet').hidden) { const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; $('page').querySelector('.close').focus({ preventScroll: true }); }
 }
 
 function greet() {
@@ -117,8 +145,10 @@ function greet() {
   else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
   else say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang${board.fixed.some(t => t.k !== 'shelf') ? '. The taped ones stay put.' : '.'}`);
   for (const k of board.bag) save.met[k] = 1;
-  keep();
+  keep(); sayLost();
 }
+function sayAgain() { say('The chalk line is the run that worked.'); sayLost(); }
+function sayLost() { if (lost === 'say') { lost = 'said'; say('This browser isn’t keeping your boards, so they’ll be gone when you close it.'); } }
 
 // ---- The chest: drawer, buttons, words --------------------------------------------------------------------------
 
@@ -247,7 +277,7 @@ cv.addEventListener('pointerdown', e => {
   if (e.button || drag) return;
   snd.wake();
   const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
-  if (phase === 'won') { again(); }
+  if (phase === 'won') { again(); sayAgain(); }
   if (sel) {
     const h = handleOf(sel);
     if (h && Math.hypot(h[0] - x, h[1] - y) < (touch ? 0.85 : 0.5)) { drag = { swing: sel, was: sel.r, id: e.pointerId }; hold(e); return; }
@@ -423,13 +453,14 @@ function lastHit(b) { let best = null, near = 0.6; for (const t of [...board.fix
 function won(b) {
   phase = 'won';
   lastGot = b.got;
-  const n = save.drops[id], got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
+  const n = save.drops[id] ?? 1, got = b.got, spare = board.bag.length - up.length, first = mode === 'board' ? save.won[id] : 0;
   if (mode === 'board') { firstWin(save, id); if (save.got[id] === undefined || bits(got) > bits(save.got[id])) save.got[id] = got; }
   else {
     const d = save.day[id] ?? {};
     save.day[id] = { done: true, drops: d.drops ?? n, got: bits(got) >= bits(d.got ?? 0) ? got : d.got };
   }
   keep(); dress();
+  if (!keeping) lost ||= 'say';
   const last = mode === 'board' && +id === BOARDS.length;
   const missing = 3 - bits(got), run = mode === 'day' ? streak() : 0;
   const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (first ? ` First time: drop ${first}.` : '');
@@ -441,11 +472,11 @@ function won(b) {
   box.querySelector('.row').append(...washersRow(got));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', f); go.append(x); return x; };
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
-  btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); });
+  btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); sayAgain(); });
   box.hidden = false;
   main.focus({ preventScroll: true });
 }
-function again() { phase = 'hang'; $('result').hidden = true; say('The chalk line is the run that worked.'); dress(); }
+function again() { phase = 'hang'; $('result').hidden = true; dress(); }
 function streak() { let n = 0; for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (!save.day[k]?.done) return n; n++; } }
 
 async function send(text, url, button) {
@@ -621,7 +652,8 @@ function fit() {
 }
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } else catchUp(); });
+addEventListener('storage', e => { if (e.key === KEY) catchUp(); });
 
 guard = guardEdges({ surfaces: [cv, $('drawer')] });
 snd.setSound(save.sound); showSound();
