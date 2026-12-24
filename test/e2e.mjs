@@ -808,7 +808,7 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   assert.match(await open(27), /^Tape\. There’s a spring/, 'though it has been met'); await p.evaluate(() => { hangTime.state.save.got[27] = 7; }); assert.match(await open(27), /^You’ve done/);
   // What's fixed there, and by what.
   await p.evaluate(() => { for (const k of ['saw', 'magnet', 'elbow', 'hammer']) hangTime.state.save.met[k] = 1; });
-  assert.deepEqual([await open(8), await open(10), await open(12), await open(15), await open(5)], ['Two tools to hang. The plate stays put.', 'One tool to hang. The plates stay put.', 'One tool to hang. The taped ones stay put.', 'Two tools to hang.', 'Two tools to hang.']);
+  assert.deepEqual([await open(8), await open(10), await open(12), await open(14), await open(15), await open(5)], ['Two tools to hang. The plate stays put.', 'One tool to hang. The plates stay put.', 'One tool to hang. The taped ones stay put.', 'One tool to hang. The taped one stays put.', 'Two tools to hang.', 'Two tools to hang.']);
   await open(8); const [x, y] = await p.evaluate(() => { const t = hangTime.state.board.fixed[0]; return [t.c + 0.5, t.row + 0.5]; }), hand = await finger(p); await hand.tap(...await hand.at(x, y)); assert.equal(await say(), 'Leave the license plate. It’s screwed on.');
   await p.context().close();
 }

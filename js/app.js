@@ -258,8 +258,8 @@ function greet() {
   else if (id === '3') say('Stuck? The dashed button up top paints an outline where a tool goes.');
   else if (mode === 'day') say(save.day[id]?.done ? 'You’ve had this one. Go again for the washers if you like.' : 'Everyone gets this board today.');
   else {
-    const plates = board.fixed.filter(t => t.k === 'plate').length, taped = board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf');
-    say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang.${taped ? ' The taped ones stay put.' : plates ? ` The plate${plates > 1 ? 's stay' : ' stays'} put.` : ''}`);
+    const plates = board.fixed.filter(t => t.k === 'plate').length, taped = board.fixed.filter(t => t.k !== 'plate' && t.k !== 'shelf').length;
+    say(`${NUMBER[board.bag.length]} ${board.bag.length === 1 ? 'tool' : 'tools'} to hang.${taped ? ` The taped one${taped > 1 ? 's stay' : ' stays'} put.` : plates ? ` The plate${plates > 1 ? 's stay' : ' stays'} put.` : ''}`);
   }
   keep(); sayLost(); layOut();
 }
