@@ -550,7 +550,7 @@ addEventListener('keydown', e => {
 
 // A frame's worth of steps is worked out at once, so each knock is heard at its own place in the frame, and all of it one
 // frame late. That's as long as the longest one lately, so that a tune keeps its time when the frames don't.
-let late = 0, due = 0; // due: how long until the step that's being worked out is heard
+let late = 0, due = 0; // due: when the step that's being worked out is heard
 function heard(kind, i, surface, speed, b) {
   if (kind === 'washer') { snd.washer(bits(b.got) - 1, due); show(() => flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 })); return; }
   if (kind === 'in') { snd.landed(b.got === 7, due); show(() => { canV = 2.6 * Math.sign(b.vx || 1); hop = 0.215; }); return; } // and it hops again, less, with the second rattle in snd.landed()
@@ -736,11 +736,12 @@ function tick(now) {
 }
 function advance(dt) {
   let busy = !!drag;
+  const now = snd.now();
   rolled = 0;
   if (world && (phase === 'run' || mode === 'free')) {
     busy = true; acc = Math.min(acc + dt, 0.1); late = Math.max(dt, late - dt * 0.01);
     while (acc >= DT) {
-      acc -= DT; due = Math.max(0, late - acc);
+      acc -= DT; due = now + late - acc;
       if (dripping && world.t >= nextDrip) { world.drop(board.drop); nextDrip += +$('beat').value; if (nextDrip < world.t) nextDrip = world.t + +$('beat').value; }
       world.step();
       if (mode !== 'free' && !trail.end) { // the chalk line stops where the ball lands
@@ -760,7 +761,7 @@ function advance(dt) {
     }
   }
   if (loose) { // it goes on for a second as it was, fading, or fades where it is
-    for (loose.acc += calm.matches ? 0 : dt; loose.acc >= DT;) { loose.acc -= DT; due = Math.max(0, late - loose.acc); loose.world.step(); }
+    for (loose.acc += calm.matches ? 0 : dt; loose.acc >= DT;) { loose.acc -= DT; due = now + late - loose.acc; loose.world.step(); }
     if ((loose.t += dt) > 1) loose = null; else busy = true;
   }
   if (back) { if ((back.done += dt / 0.16) >= 1) back = null; else busy = true; }

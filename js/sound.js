@@ -28,10 +28,12 @@ const live = () => on && ac && !asleep && (ac.state === 'running' || performance
 export const setSound = v => { on = v; if (!v) quiet(); };
 export function quiet() { if (ac) for (const b of [hiss, roll]) b.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); }
 
-// When the noise that's being made starts: `at` seconds from now. The game works out a frame's worth of knocks at once, so
-// each one brings its place in the frame, and a tune keeps time however slowly the frames come.
+// When the noise that's being made starts. The game works out a frame's worth of knocks at once, so each one brings the time
+// it's due, and a tune keeps time however slowly the frames come. The game asks the time once a frame: it moves on while
+// the frame is being worked out.
+export const now = () => ac?.currentTime ?? 0;
 let start = 0;
-const ready = (at = 0) => { if (!live()) return false; start = ac.currentTime + at; return true; };
+const ready = (due = 0) => { if (!live()) return false; start = Math.max(ac.currentTime, due); return true; };
 
 function tone(freq, vol, len, { type = 'sine', to = 0, wob = 0, at = 0 } = {}) {
   const t = start + at, o = ac.createOscillator(), g = ac.createGain();
@@ -69,15 +71,15 @@ const HIT = {
   ball: v => { bar(2350, v * 0.09, 0.09); tick(v * 0.35, 5200, 0.01); }, // one against another: a click, not a note
 };
 // The same thing struck twice in the same breath is heard once. `who` says which one it was: two wrenches are two notes.
-export function hit(surface, speed, tool, who = '', at = 0) {
-  if (speed < 1.2 || !ready(at)) return;
+export function hit(surface, speed, tool, who = '', due) {
+  if (speed < 1.2 || !ready(due)) return;
   if (start - (last.get(surface + who) ?? -1) < 0.045) return;
   last.set(surface + who, start);
   HIT[surface]?.(Math.min(1, 0.18 + speed / 17), tool);
 }
-export function washer(n, at) { if (ready(at)) bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); }
-export function landed(all, at) { // into the can, rattling round
-  if (!ready(at)) return;
+export function washer(n, due) { if (ready(due)) bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); }
+export function landed(all, due) { // into the can, rattling round
+  if (!ready(due)) return;
   [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.56 * 0.72 ** i, 0.3, at));
   (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.33, 0.9, 0.42 + i * 0.1));
 }

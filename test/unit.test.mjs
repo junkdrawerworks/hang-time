@@ -221,8 +221,9 @@ test('two wrenches struck together are two notes, one struck twice in a breath i
   const snd = await import('../js/sound.js'), notes = f => { started = []; f(); return started.filter(([hz]) => snd.NOTES.some(n => Math.round(n) === hz)).map(([hz, t]) => [hz, +t.toFixed(3)]); };
   try {
     assert.deepEqual(notes(() => snd.hit('steel', 7, { s: 0 }, 0)), [], 'nothing before the first tap'); snd.wake();
-    assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0, 0.002); snd.hit('steel', 7, { s: 4 }, 1, 0.012); snd.hit('steel', 7, { s: 0 }, 0, 0.014); }), [[784, 5.002], [440, 5.012]]);
-    assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0, 0.05); snd.hit('steel', 7, { s: 4 }, 1, 0.05); }), [[784, 5.05]], '45 ms after its own last one');
+    assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0, 5.002); snd.hit('steel', 7, { s: 4 }, 1, 5.012); snd.hit('steel', 7, { s: 0 }, 0, 5.014); }), [[784, 5.002], [440, 5.012]]);
+    assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0, 5.05); snd.hit('steel', 7, { s: 4 }, 1, 5.05); }), [[784, 5.05]], '45 ms after its own last one');
+    assert.equal(snd.now(), 5); ac.currentTime = 5.5; assert.deepEqual(notes(() => snd.hit('steel', 7, { s: 2 }, 3, 5.2)), [[587, 5.5]], 'one that’s already late is heard at once');
     ac.currentTime = 6; assert.deepEqual(notes(() => { snd.hit('ball', 7, null, -4); snd.hit('steel', 7, { s: 1 }, 2); }), [[659, 6]], 'a ball against a ball isn’t a wrench, and doesn’t hush one');
     ac.currentTime = 7; snd.sleep(); assert.deepEqual(notes(() => { snd.hit('steel', 7, { s: 0 }, 0); snd.landed(true); }), [], 'nor is anything saved up while it sleeps');
     snd.wake(); assert.equal(notes(() => snd.hit('steel', 7, { s: 0 }, 0)).length, 1);
