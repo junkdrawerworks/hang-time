@@ -772,24 +772,24 @@ function done() { // the ball has stopped being interesting
   chalk = trail; world = null; ball = null; snd.quiet();
   if (state === 'can') return won(b);
   phase = 'hang';
-  const miss = Math.abs(x - board.can.x) - CAN.half;
+  const miss = Math.abs(x - board.can.x) - CAN.half, news = unmet();
   const [line] = board.sol, there = learning() && up.find(t => t.c === line.c && t.row === line.row);
   if (learning() && there?.r !== line.r) say(there ? 'Tap the wrench, then pull the yellow handle until it fills the outline.' : FOLLOW);
   else if (state === 'stuck') say(seat?.k === 'magnet' || b.near > 0 && b.near < 1.4 ? 'The magnet’s keeping that one.' : seat ? `It’s sitting on ${board.fixed.includes(seat) && board.bag.includes(seat.k) ? THE[seat.k].replace('the', 'the taped') : THE[seat.k]}.` : 'It isn’t going anywhere.');
   else if (rim) say('Off the can. So close.');
   else if (board.can.y === BENCH && miss < 1.6) say('Just wide. The chalk line is where it went.');
-  else if (unmet()) { introduce(unmet()); keep(); }
+  else if (news) { introduce(news); keep(); }
   else say(save.drops[id] < 3 ? 'On the bench. The chalk line is where it went.' : `On the bench, ${plural(Math.max(1, Math.round(miss)), 'hole')} ${x < board.can.x ? 'left' : 'right'} of the can.`);
-  const more = nudge(++misses); if (more) say(`${$('say').textContent.replace(' The chalk line is where it went.', '')} ${more}`); // they know that by now, and there's to be room for the button
+  const more = nudge(++misses, news !== unmet()); if (more) say(`${$('say').textContent.replace(' The chalk line is where it went.', '')} ${more}`); // they know that by now, and there's to be room for the button
   dress();
 }
 // After a few misses in a row, a second sentence, once each. Never the answer: a way to look at the board, what the washers
 // show, the outlines, or leaving it for now.
 const nextOpen = () => +id < BOARDS.length && isOpen(+id + 1);
-function nudge(n) {
+function nudge(n, introduced) { // introduced: a tool has just been, and there isn't room for the longest of these after that
   const lines = save.lines[id] ?? 0;
   if (learning()) return '';
-  if (n === 3 && up.length === board.bag.length && lines < board.sol.length && board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf')) return 'Try a drop with nothing hung, to see what’s already there.';
+  if (n === 3 && !introduced && up.length === board.bag.length && lines < board.sol.length && board.fixed.some(t => t.k !== 'plate' && t.k !== 'shelf')) return 'Try a drop with nothing hung, to see what’s already there.';
   if (n === 5 && lines < board.sol.length) return 'The washers hang along one way through.';
   if (n === 8 && !lines) { show(() => { $('hint').classList.remove('look'); $('hint').offsetWidth; $('hint').classList.add('look'); }); return 'The dashed button paints an outline where a tool goes.'; }
   if (n === 12 && mode === 'board' && nextOpen()) return `You can leave it for now: the next ${isOpen(+id + 2) && +id + 2 <= BOARDS.length ? 'boards are' : 'board is'} open.`;
