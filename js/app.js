@@ -742,7 +742,7 @@ function won(b) {
   const run = mode === 'day' ? streak() : 0;
   const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first ? ` First time: drop ${first}.` : ''));
   const late = mode === 'day' && id < today(); // it's gone midnight
-  const next = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : ' There’s a new one tomorrow.') : missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
+  const next = mode === 'day' ? (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : more ? '' : ' There’s a new one tomorrow.') : missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '';
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
   box.classList.toggle('long', !!ending[2]);

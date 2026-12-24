@@ -487,7 +487,7 @@ await page.tap('#drip');
   assert.equal(await card(), 'First drop. There’s a new one tomorrow.'); assert.equal(await p.locator('#result .plain').innerText(), 'Try for more');
   assert.equal(await shared(), 'Hang Time, Jan 5: 🟡🟡⚪ in 1 drop' + site);
   await p.tap('#result .plain'); await p.evaluate(() => { hangTime.openDay(); hangTime.hang([]); hangTime.press(); }); await p.waitForFunction(() => hangTime.state.phase === 'hang', null, { timeout: 25000 });
-  await p.tap('#hint'); await win(p); assert.equal(await shared(), 'Hang Time, Jan 5: in the can on drop 1, 🟡🟡🟡 on drop 3, with 1 outline' + site);
+  await p.tap('#hint'); await win(p); assert.equal(await card(), 'Drop 3. Three washers, up from two.'); assert.equal(await shared(), 'Hang Time, Jan 5: in the can on drop 1, 🟡🟡🟡 on drop 3, with 1 outline' + site);
   await clock('06'); await p.evaluate(() => hangTime.openDay()); await p.tap('#hint'); await p.tap('#hint'); await win(p);
   assert.equal(await card(), 'First drop. 2 days running. There’s a new one tomorrow.'); assert.equal(await shared(), 'Hang Time, Jan 6: 🟡🟡🟡 in 1 drop, with 2 outlines' + site);
   await p.evaluate(() => { hangTime.openDay(); }); await win(p); assert.match(await shared(), /🟡🟡🟡 in 1 drop, with 2 outlines/);
