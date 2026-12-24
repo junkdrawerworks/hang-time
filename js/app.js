@@ -3,7 +3,7 @@ import { Painter, icon, VIEW, MIDDLE, PICKED } from './draw.js';
 import { pack, unpack, packTool, unpackTool } from './code.js';
 import { BOARDS, CHAPTERS } from './boards.js';
 import { DAILY, DAY_ONE } from './daily.js';
-import { KEY, COPY, bits, read, fold, damaged, wins, firstWin } from './save.js';
+import { KEY, COPY, bits, read, fold, damaged, wins, changedAt, firstWin } from './save.js';
 import { guardEdges } from './edge-guard.js';
 import * as snd from './sound.js';
 
@@ -243,7 +243,7 @@ function remember() {
   step(); was = now; store();
 }
 function step() { past.push(was); if (past.length > 200) past.shift(); ahead = []; }
-function store() { if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep(); }
+function store() { if (id === 'free') save.freeAt = changedAt(save); if (mode === 'free') save[id] = was; else save.up[id] = was; mine.set(id, true); keep(); }
 // Everything that changes the wall goes through remember(), so this takes back any of it: hanging, moving, swinging,
 // taking down and Clear, and in Free hang the tin, the can and the time between balls too.
 function undo(back = true) {

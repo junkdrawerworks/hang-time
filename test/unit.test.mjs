@@ -184,6 +184,14 @@ test('a damaged save opens with whatever in it is still good', () => {
   for (const half of [JSON.stringify(good).slice(0, 90), 'null', '[]', '7', '"x"', '{']) { assert.ok(damaged(half)); assert.deepEqual(read(half), read(null)); }
   for (const none of [null, '', '{}', JSON.stringify(good)]) assert.ok(!damaged(none));
 });
+test('two copies in one browser: the wall that was changed last stays, and the first release’s, with no time on it, doesn’t count', () => {
+  const page = x => read(JSON.stringify({ set: SET, ...x })), into = (a, b, mine) => { fold(a, JSON.stringify({ set: SET, ...b }), mine); return [a.free, a.freeAt]; };
+  assert.deepEqual(into(page({ free: 'ours', freeAt: 5 }), { free: 'theirs', freeAt: 9 }), ['theirs', 9]); assert.deepEqual(into(page({ free: 'ours', freeAt: 9 }), { free: 'theirs', freeAt: 5 }), ['ours', 9]);
+  assert.deepEqual(into(page({ free: 'ours', freeAt: 9 }), { set: undefined, free: 'theirs' }), ['ours', 9]); assert.deepEqual(into(page({ free: 'ours' }), { set: undefined, free: 'theirs' }), ['theirs', 0]);
+  // And when that release has written over the save, the second copy has the wall as well.
+  const was = page({ free: 'new', freeAt: 9, got: { 1: 7 } }), now = read('{"free":"old","got":{}}'); fold(now, wins(was)); assert.deepEqual([now.free, now.freeAt, now.got], ['new', 9, { 1: 7 }]);
+  for (const bad of [-1, 1e16, '9', null]) assert.equal(page({ free: 'x', freeAt: bad }).freeAt, 0); assert.equal(page({ free: '', freeAt: 9 }).freeAt, 0);
+});
 test('the list of remade boards is in order, and leaves out the ones from launch night', () => {
   for (const [s, list] of Object.entries(REDONE)) { assert.ok(s >= 2 && s <= SET); assert.ok(list.length && list.every((n, i) => n >= 1 && n <= BOARDS.length && !(list[i - 1] >= n))); }
   for (const n of [...Array(13).keys()].map(i => i + 1)) assert.ok(!REDONE[2].includes(n), `board ${n} is as it was on launch night`);
