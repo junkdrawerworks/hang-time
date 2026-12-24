@@ -29,8 +29,8 @@ function hash(s) {
 }
 
 // on, and whose Drive. last: when it last went well. fileId, and wall, the wall both sides had then. sent: the fingerprint
-// of what was here then.
-const fresh = () => ({ on: false, email: '', last: 0, fileId: '', wall: '', sent: '' });
+// of what was here then. choose: it was stopped here, so the next time Google asks which account it's to be.
+const fresh = () => ({ on: false, email: '', last: 0, fileId: '', wall: '', sent: '', choose: false });
 let st = { ...fresh(), ...(get(KS) ?? {}) }, tok = get(KT);
 let status = 'off', note = '';  // 'off', 'ok', 'busy', 'tap' (Google wants a tap to sign in again), 'wait' (it goes on by itself later) or 'error'
 let busy = null, again = false, client = null, loading = false, timer = 0, due = 0, tried = 0;
@@ -173,7 +173,7 @@ function load() {
 const LOADING = 'Google is still loading. Tap again in a second.';
 function signIn() { // only from a tap, or the browser stops the window
   if (!client) { load(); show(status, LOADING); return; }
-  const hint = st.email || tok?.email;
+  const hint = !st.choose && (st.email || tok?.email);
   client.requestAccessToken(hint ? { prompt: '', login_hint: hint } : { prompt: 'select_account' });
 }
 function signedIn(r) {
@@ -185,18 +185,19 @@ function signedIn(r) {
     if (g !== gen) return;
     if (st.email && !same(email, st.email)) { show('error', `That was ${email}, and this device saves to ${st.email}, so nothing went there. To change accounts, stop saving here first.`); return; }
     tok = { ...t, email }; put(KT, tok);
-    st.on = true; st.email ||= email; keepState(); sync();
+    st.on = true; st.email ||= email; st.choose = false; keepState(); sync();
   }).catch(e => { if (g === gen) show(was ? 'tap' : 'off', e?.auth ? 'Signing in didn’t work. Try again.' : trouble(e)); });
 }
 function now() { // the button, or the cloud
   tok = get(KT) ?? tok;
-  if (!live()) { signIn(); return; }
+  if (!live() || st.choose) { signIn(); return; }
   if (!st.on) { st.on = true; st.email ||= tok.email ?? ''; keepState(); }
   sync();
 }
 // On this device, and no more than that: what's in Drive stays, and so does what's here. The permission is never taken
-// back from here, because every junkdrawer.works project shares it.
-function stop() { clearTimeout(timer); timer = 0; gen++; again = false; st = fresh(); keepState(); show('off'); }
+// back from here, because every junkdrawer.works project shares it. The sign-in stays too, but turning this on again doesn't
+// just go on with it: there'd be no other way to get to another Google account than the one that was picked first.
+function stop() { clearTimeout(timer); timer = 0; gen++; again = false; st = { ...fresh(), choose: true }; keepState(); show('off'); }
 
 // ---- In the list of boards ---------------------------------------------------------------------------------------
 

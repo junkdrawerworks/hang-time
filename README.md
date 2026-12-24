@@ -34,7 +34,7 @@ At hang-time.junkdrawer.works, the line at the foot of the list of boards turns 
 - **What stays on each device:** the sound, which board is open, what's half hung on a board, a wall somebody sent you, and whether this device saves to Drive.
 - **Nothing is ever taken away by it.** Where two devices differ, each board keeps the run with more washers, and so on for the rest. The wall in Free hang is the one you changed last. If that takes the place of one you'd hung on this device, Undo in Free hang brings yours back.
 - Google's sign-in lasts an hour. After that the list says so, and one tap signs in again. The game never waits for it, and never asks.
-- **Stop saving here**, in the same place, stops it on that device only. What's in Drive stays, and so does what's on the device.
+- **Stop saving here**, in the same place, stops it on that device only. What's in Drive stays, and so does what's on the device. It's also how to change to another Google account: turn it on again and Google asks which one.
 - It asks Google only for `drive.file`, which lets it see the files it made and nothing else. It reads your account's email address, to show where it's saving and to sign you in to the same account the next time. It doesn't read your name.
 - To take the permission back, remove junkdrawer.works under Third-party apps & services in your Google Account. That goes for every junkdrawer.works project at once.
 
