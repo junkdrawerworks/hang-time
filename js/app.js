@@ -655,7 +655,7 @@ addEventListener('keydown', e => {
 let late = 0, due = 0; // due: when the step that's being worked out is heard
 function heard(kind, i, surface, speed, b) {
   if (kind === 'washer') { snd.washer(bits(b.got) - 1, due); show(() => flying.push({ x: board.washers[i][0], y: board.washers[i][1], t: 0 })); return; }
-  if (kind === 'in') { snd.landed(b.got === 7, due); show(() => { canV = 2.6 * Math.sign(b.vx || 1); hop = 0.215; }); return; } // and it hops again, less, with the second rattle in snd.landed()
+  if (kind === 'in') { if (mode === 'free') snd.tonk(due); else snd.landed(b.got === 7, due); show(() => { canV = 2.6 * Math.sign(b.vx || 1); hop = 0.215; }); return; } // and it hops again, less, with the second rattle in snd.landed()
   if (speed < 0.9) { const v = Math.hypot(b.vx, b.vy); if (v > rolled) { rolled = v; rolledOn = surface; } return; }
   snd.hit(kind === 'ball' ? kind : surface, speed, i >= 0 ? world.tools[i] : null, i, due);
   if (i >= 0) knock(world.tools[i], speed);

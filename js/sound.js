@@ -83,6 +83,8 @@ export function landed(all, due) { // into the can, rattling round
   [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.56 * 0.72 ** i, 0.3, at));
   (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.33, 0.9, 0.42 + i * 0.1));
 }
+// Into the can in Free hang, where nothing is won and it comes round with every ball: one beat, on the lowest wrench's note.
+export function tonk(due) { if (ready(due)) { bar(NOTES[4], 0.12, 0.3); tick(0.3, 2200, 0.02); } }
 export const leave = () => { if (ready()) { tick(0.45, 3000, 0.015); bar(1250, 0.07, 0.12); } }; // out of the tin
 export const thunk = () => { if (ready()) { tone(190, 0.25, 0.07, { to: 130 }); tone(520, 0.16, 0.06, { to: 380 }); bar(1650, 0.05, 0.12, 0.012); tick(0.5, 1900, 0.02); } }; // onto its hooks
 export const nope = () => { if (ready()) for (const at of [0, 0.09]) tone(330, 0.2, 0.08, { type: 'triangle', to: 250, at }); }; // two short knocks, for no

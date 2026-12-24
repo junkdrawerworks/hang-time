@@ -254,6 +254,10 @@ async function win(p, n) { // board n with its own answer, or whatever's open
   const struck = places => p.evaluate(places => { hangTime.state.balls.length = 0; for (const at of places) { hangTime.press(); Object.assign(hangTime.state.balls.at(-1), at); } window.struck.length = 0; for (let i = 0; i < 40 && !window.struck.length; i++) step(); return window.struck.slice(); }, places);
   const both = await struck([{ x: 2.5, y: 6.12 }, { x: 8.5, y: 6.22 }]), at = hz => both.find(([f]) => f === hz)?.[1]; assert.ok(at(784) && at(440), `both: ${both}`); assert.ok(at(784) > at(440) && at(784) - at(440) < 1 / 60, 'the higher ball a moment later');
   const met = await struck([{ x: 5, y: 5, vx: 3 }, { x: 6.5, y: 5, vx: -3 }]); assert.ok(met.length && !met.some(([f]) => f === 659), `two balls: ${met}`);
+  // In the can: the rattle and two notes where that's a win, and one beat on the lowest wrench's note in Free hang, where it comes round all the time.
+  const inCan = () => p.evaluate(() => { const { x, y } = hangTime.state.board.can, b = hangTime.state.balls.at(-1); Object.assign(b, { x, y: y - 0.9, vx: 0, vy: 6 }); struck.length = 0; for (let i = 0; i < 20 && b.state !== 'can'; i++) step(); const all = struck.map(([f]) => f); return [b.state, ...[440, 620, 523, 784].map(f => all.filter(x => x === f).length)].join(); });
+  await p.evaluate(() => { hangTime.state.balls.length = 0; hangTime.hang([]); hangTime.press(); step(); }); assert.equal(await inCan(), 'can,1,0,0,0');
+  await p.evaluate(() => { hangTime.openBoard(2); hangTime.hang([]); hangTime.press(); step(); }); assert.equal(await inCan(), 'can,0,3,1,1', 'on a board');
   await p.context().close();
 }
 
@@ -404,7 +408,7 @@ await page.tap('#drip');
   // Every way a drag can end.
   for (const kind of ['wrench', 'gun', 'magnet', 'hammer']) for (const [how, end] of Object.entries({ 'let go': () => hand.send('touchEnd'), 'Esc': async () => { await p.keyboard.press('Escape'); await hand.send('touchEnd'); }, 'cancelled': () => hand.send('touchCancel'), 'into the drawer': null, 'where it can’t hang': null })) {
     await hang([{ ...wrench, k: kind }, { k: 'tape', c: 9, row: 4, r: 0, f: 0 }]); await hand.reach(await hand.at(3.6, 8.5), how === 'into the drawer' ? await hand.middle('#drawer') : how === 'where it can’t hang' ? await hand.at(9.5, 4.5 + 1.5) : await hand.at(4, 12)); assert.deepEqual([await held(), await matches()], [true, false], `${kind}, held`);
-    await (end ?? (() => hand.send('touchEnd')))(); assert.deepEqual([await held(), await matches(), await p.evaluate(() => hangTime.state.up.length)], [false, true, how === 'into the drawer' ? 1 : 2], `${kind}, ${how}`);
+    await (end ?? (() => hand.send('touchEnd')))(); await until(async () => !(await held()), 3000, `${kind}, ${how}: still in the hand`); assert.deepEqual([await held(), await matches(), await p.evaluate(() => hangTime.state.up.length)], [false, true, how === 'into the drawer' ? 1 : 2], `${kind}, ${how}`);
   }
   // By the handle.
   await hang([wrench]); await hand.tap(...await hand.at(5, 8.5)); const turn = async (from, to) => { const [cx, cy] = await hand.at(3.5, 8.5), [x, y] = await hand.at(3.5 + 5.5, 8.5), l = x - cx; if (!from) await hand.send('touchStart', x, y); for (let i = 1; i <= 6; i++) { const a = (from + (to - from) * i / 6) * Math.PI / 180; await hand.send('touchMove', cx + l * Math.cos(a), cy + l * Math.sin(a)); } };
