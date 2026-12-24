@@ -716,6 +716,30 @@ await page.tap('#drip');
   await p.context().close();
 }
 
+// With a finger the slider moves one tenth of a second for every nine pixels, from the first of them, and on past its ends. The
+// seconds stand large above it meanwhile. A tap is one tenth, towards the finger, and each go is one step to undo.
+for (const [width, height] of [[320, 568], [390, 844], [844, 390]]) {
+  const p = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00|', met: { free: 1 } }, { viewport: { width, height } }), hand = await finger(p), r = await p.locator('#beat').boundingBox(), size = `${width} by ${height}`;
+  const now = () => p.evaluate(() => { const b = document.getElementById('beat'), g = document.getElementById('big'); return [b.value, b.getAttribute('aria-valuetext'), document.getElementById('secs').textContent, g.offsetWidth ? g.textContent : '', hangTime.state.steps[0], hangTime.state.save.free.split('|')[6] ?? ''].join(); });
+  const x = r.x + r.width / 2, y = r.y + r.height / 2, to = async px => { await hand.send('touchMove', x + px, y); return +(await now()).split(',')[0]; };
+  await hand.send('touchStart', x, y); assert.equal(await now(), '1.6,1.6 seconds,1.6 s,1.6 s,0,', size + ': nothing yet, wherever on it the finger came down'); assert.equal(await p.evaluate(() => hangTime.state.held), true, 'so nothing from another tab or device changes it meanwhile');
+  const g = await p.locator('#big').boundingBox(); assert.ok(g.height > 30 && g.y >= 0 && g.x >= 0 && g.x + g.width <= width && g.y + g.height < y - 20, `${size}: ${JSON.stringify(g)}`);
+  const slow = []; for (let px = 1; px <= 27; px++) slow.push(await to(px)); assert.deepEqual([slow[3], slow[8], slow[17], slow[26]], [1.6, 1.5, 1.4, 1.3], `${size}: ${slow}`); assert.ok(slow.every((v, i) => !i || slow[i - 1] - v < 0.11), 'a slow push goes in tenths, with no jump');
+  assert.deepEqual([await to(108), await to(150), await to(0), await to(-72), await to(-160)], [0.4, 0.4, 1.6, 2.4, 2.4], size + ': past its ends'); assert.equal(await to(-45), 2.1); await hand.send('touchEnd'); await p.waitForTimeout(60);
+  assert.equal(await now(), '2.1,2.1 seconds,2.1 s,2.1 s,1,2.1', size + ': let go, it’s kept'); await p.waitForTimeout(800); assert.equal(await now(), '2.1,2.1 seconds,2.1 s,,1,2.1');
+  await hand.tap(r.x + r.width - 2, y); assert.match(await now(), /^2,2.0 seconds,/, 'a tap to the right'); await hand.tap(r.x + 2, y); await hand.tap(r.x + 2, y); assert.equal(await now(), '2.2,2.2 seconds,2.2 s,2.2 s,4,2.2', 'and two to the left');
+  // Taken away from the finger, or called off with a key, it goes back to what it was.
+  await hand.send('touchStart', x, y); await to(60); await hand.send('touchCancel'); await p.waitForTimeout(60); assert.equal(await now(), '2.2,2.2 seconds,2.2 s,,4,2.2');
+  await hand.send('touchStart', x, y); await to(60); await p.keyboard.press('Escape'); assert.equal((await now()).slice(0, 3), '2.2'); await to(90); await hand.send('touchEnd'); await p.waitForTimeout(60); assert.equal(await now(), '2.2,2.2 seconds,2.2 s,,4,2.2');
+  await p.tap('#undo'); assert.equal((await now()).slice(0, 3), '2.1'); await p.context().close();
+}
+// The keys and a mouse have it as the browser makes it.
+{
+  const p = await visit({ at: 'free', free: '3.5|9,16.2|||w35d00|', met: { free: 1 } }, { viewport: { width: 1280, height: 800 }, hasTouch: false }), r = await p.locator('#beat').boundingBox(), now = () => p.evaluate(() => [document.getElementById('beat').value, document.getElementById('big').offsetWidth, hangTime.state.steps[0]].join());
+  await p.focus('#beat'); for (const [key, value] of [['ArrowUp', '1.7,0,1'], ['ArrowDown', '1.6,0,2'], ['ArrowLeft', '1.7,0,3'], ['ArrowRight', '1.6,0,4'], ['Home', '0.4,0,5'], ['End', '2.4,0,6']]) { await p.keyboard.press(key); assert.equal(await now(), value, key); }
+  await p.mouse.move(r.x + 12, r.y + r.height / 2); await p.mouse.down(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2, { steps: 4 }); assert.equal((await now()).slice(0, 5), '1.4,0', 'where the mouse is'); await p.mouse.up(); assert.equal(await now(), '1.4,0,7'); await p.context().close();
+}
+
 // The card comes up most of a second after the ball has gone in. Whatever is done in between, the win is kept, and nothing
 // that was touched ends up in the hand or on the wall behind the card.
 {

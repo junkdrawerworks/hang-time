@@ -72,9 +72,11 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 #loose button { padding: 0 10px; }
 #first { flex: 1; margin: 0; font-size: 13px; line-height: 15px; text-wrap: balance; }
 #strip .drip[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
-.beat { flex: 0 1 110px; min-width: 50px; display: grid; justify-items: center; }
-#beat { width: 100%; accent-color: var(--yellow); direction: rtl; margin: -9px 0; height: 44px; }
+.beat { position: relative; flex: 0 1 110px; min-width: 50px; display: grid; justify-items: center; }
+#beat { width: 100%; accent-color: var(--yellow); direction: rtl; margin: -9px 0; height: 44px; touch-action: none; }
+@media (pointer: coarse) { #beat::-webkit-slider-thumb { pointer-events: none; } } /* a touch that's half on the round thing went to the button beside the slider, in Chromium */
 #secs { font-size: 13px; line-height: 12px; pointer-events: none; }
+#big { position: absolute; left: 50%; bottom: calc(100% + 16px); transform: translateX(-50%); padding: 9px 16px 10px; border-radius: 8px; background: var(--foam); color: var(--yellow); font: 400 34px/1 var(--display); white-space: nowrap; pointer-events: none; box-shadow: 0 0 0 2px var(--cream), 0 5px 14px rgba(40, 4, 0, .6); } /* the seconds, while a finger is on the slider */
 
 #tray { display: flex; gap: 10px; align-items: stretch; height: clamp(72px, 13vh, 124px); height: clamp(72px, 13dvh, 124px); }
 #foam { flex: 1; min-width: 0; display: flex; border-radius: 10px; background: var(--foam); box-shadow: inset 0 3px 9px rgba(0, 0, 0, .75), 0 1px 0 rgba(255, 255, 255, .2); }
@@ -198,6 +200,7 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 }
 @media (min-width: 620px) and (min-aspect-ratio: 11/10) and (max-height: 520px), (min-width: 540px) and (max-height: 400px) { /* a phone on its side */
   header { padding: 6px 0 0; } #stage { padding: 6px 0; } #chest { gap: 4px; padding-bottom: 8px; } #strip { height: 46px; } #say { font-size: 15px; line-height: 20px; } #say.long { font-size: 13px; line-height: 15px; }
+  #big { bottom: calc(100% + 12px); padding: 5px 12px 6px; font-size: 27px; } /* there's only the header's height over it */
   #grip, #loose { gap: 6px; } #first { font-size: 13px; line-height: 15px; } #grip button { padding: 0 8px; } #loose button { height: 34px; padding: 0 8px; font-size: 14px; } #loose button::after { inset: -5px -3px; }
   #drawer { grid-auto-rows: 78px; } #drop { flex-basis: 50px; font-size: 20px; } #result { top: 4px; padding: 12px; gap: 8px; } #result h2 { font-size: 19px; }
 }

@@ -63,7 +63,7 @@ let board = null;
 let up = [];              // the person's tools on the wall
 let sel = null;           // the one that's selected
 let slider = '';          // or, by the keys in Free hang, 'tin' or 'can'
-let drag = null;          // what's in the hand: a tool, the swing handle, the tin or the can
+let drag = null;          // what's in the hand: a tool, the swing handle, the tin, the can or Free hang's slider
 let justDragged = false;  // so that the click after a drag out of the drawer hangs nothing
 let phase = 'hang';       // 'hang', 'run', 'won'
 let world = null, ball = null, over = 0, chalk = null, trail = [], steps = 0, acc = 0, rim = false;
@@ -639,6 +639,9 @@ addEventListener('pointermove', e => {
     drag.block = c.x !== board.can.x && up.find(t => misfit(t, [], c)); // what's in its way
     if (drag.block) { if (!drag.told) snd.nope(); drag.told = true; }
     else if (c.x !== board.can.x) { board.can = c; if (falling()) refit(); }
+  } else if (drag.beat) {
+    const stops = Math.round((e.clientX - drag.sx) / STOP); if (stops) drag.slid = true;
+    if (drag.slid) setBeat(drag.beat - stops / 10); // the short times are on the right
   }
   poke();
 });
@@ -646,6 +649,11 @@ function letGo(e, cancelled) {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag; drag = null; cv.classList.remove('held');
   if (d.tray) return;
+  if (d.beat) {
+    if (cancelled) setBeat(d.beat); else if (!d.slid) setBeat(d.beat + (e.clientX < knob() ? 0.1 : -0.1));
+    remember(); dress(); clearTimeout(reading); reading = setTimeout(() => { $('big').hidden = true; }, cancelled ? 0 : 700); // long enough to read what a tap has made it
+    return;
+  }
   if (d.swing) {
     const t = d.swing, bad = !cancelled && fits(t);
     if (!d.going && !cancelled) { swing(t, 1); return; } // a tap on the handle is one on the tool
@@ -943,11 +951,26 @@ const drips = document.querySelectorAll('.drip');
 function rain(yes) { dripping = yes; for (const b of drips) b.setAttribute('aria-pressed', yes); }
 for (const b of drips) b.addEventListener('click', () => { touched(); rain(!dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
 function showBeat() {
-  const s = (+$('beat').value).toFixed(1); $('secs').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds');
+  const s = (+$('beat').value).toFixed(1); $('secs').textContent = $('big').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds');
   if (dripping) nextDrip = Math.min(nextDrip, Math.max(world.t, lastDrip + +s)); // a shorter time counts from the last ball, not from the next
 }
 $('beat').addEventListener('input', showBeat);
 $('beat').addEventListener('change', () => { remember(); dress(); });
+// The slider's 21 stops are a fingertip or two across. So with a finger it isn't where on the slider that counts but how far
+// it has gone, STOP pixels for each tenth of a second, and it can go on past the ends. A tap is one tenth, towards the
+// finger. The seconds stand large above it meanwhile, out from under the finger. A mouse, the keys and a screen reader have
+// the slider as the browser makes it.
+const STOP = 9;
+let reading = 0;
+function setBeat(s) { const v = Math.min(2.4, Math.max(0.4, Math.round(s * 10) / 10)); if (v !== +$('beat').value) { $('beat').value = v; showBeat(); } }
+const knob = () => { const r = $('beat').getBoundingClientRect(); return r.right - 8 - (r.width - 16) * (+$('beat').value - 0.4) / 2; }; // the middle of the round thing on it, which is 16 px wide
+$('beat').addEventListener('touchstart', e => e.preventDefault(), { passive: false }); // or the browser would move it as well
+$('beat').addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || e.button || drag) return;
+  e.preventDefault(); // the same, for a pen
+  drag = { beat: +$('beat').value, sx: e.clientX, id: e.pointerId };
+  clearTimeout(reading); $('big').hidden = false; poke();
+});
 $('clear').addEventListener('click', e => {
   if (up.length) { up = []; mark('clear'); moved(); announce('Cleared.'); return; }
   if (soon(e, 'clear')) return;
