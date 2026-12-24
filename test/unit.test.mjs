@@ -127,6 +127,9 @@ test('two copies open at once: nothing that was won goes, and what’s hanging i
   // The best run's drop and outlines go with its washers, and aren't made up for a day done before they were kept.
   const one = { done: true, drops: 1, got: 1, best: 1, lines: 0 }, seven = { done: true, drops: 5, got: 7, best: 7, lines: 1 }, old = { done: true, drops: 4, got: 7 };
   for (const [a, b, now] of [[one, seven, { ...seven, drops: 1 }], [one, old, { ...old, drops: 1 }], [seven, old, { ...seven, drops: 4 }], [{ ...seven, best: 3 }, seven, { ...seven, best: 3 }]]) assert.deepEqual([day(a, b), day(b, a)], [now, now]);
+  // One that was done late stays late, unless either did it on its day, whichever has the better run. Opened isn't done.
+  const late = { done: true, drops: 2, got: 7, best: 2, lines: 0, late: true }, onDay = { done: true, drops: 4, got: 1, best: 4, lines: 0 };
+  for (const [a, b, now] of [[late, {}, true], [late, late, true], [late, { ...late, got: 1 }, true], [late, onDay, undefined], [{ ...late, got: 0 }, onDay, undefined], [{ late: true }, {}, undefined], [{}, onDay, undefined]]) assert.deepEqual([day(a, b).late, day(b, a).late], [now, now], JSON.stringify([a, b]));
   // Doing it twice changes nothing, and text that isn't a save is left alone.
   for (const x of [s, w]) { const once = structuredClone(x); fold(x, JSON.stringify(x)); assert.deepEqual(x, once); for (const no of [null, '', '{"got":{"9":7}', '7']) fold(x, no); assert.deepEqual(x, once); }
   // Something a newer release keeps, that this one has never heard of, comes along.
@@ -165,11 +168,11 @@ test('a damaged save opens with whatever in it is still good', () => {
   for (const k of Object.keys(empty)) for (const bad of [null, 3, 'x', [], true]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad })), { ...fine, [k]: empty[k] }, `${k}: ${JSON.stringify(bad)}`);
   for (const [k, bad, now] of [
     ['up', { 13: 'w46n0', 14: 5, 15: null, 16: ['w46n0'] }, good.up], ['got', { 1: 7, 12: 3, 13: null, 14: 'x' }, good.got], ['lines', { 1: null, 13: {} }, { 1: 1 }],
-    ['day', { ...good.day, '2026-12-25': null, '2026-12-26': 7, '2026-12-27': { done: true, drops: null, got: 'x', best: '7', lines: {} } }, { ...good.day, '2026-12-27': { done: true } }],
-    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'], ['at', 'guest', 'guest'], ['last', 7.4, 7], ['last', 'x', undefined], ['last', -2, undefined], ['last', null, 13],
+    ['day', { ...good.day, '2026-12-25': null, '2026-12-26': 7, '2026-12-27': { done: true, drops: null, got: 'x', best: '7', lines: {}, late: 'x' }, '2026-12-28': { done: true, late: true } }, { ...good.day, '2026-12-27': { done: true }, '2026-12-28': { done: true, late: true } }],
+    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'], ['at', 'guest', 'guest'], ['at', '2026-12-24', '2026-12-24'], ['at', '2026-12-24x', 1], ['at', ['2026-12-24'], 1], ['last', 7.4, 7], ['last', 'x', undefined], ['last', -2, undefined], ['last', null, 13],
     ['free', 7, ''], ['free', null, ''], ['guest', 7, ''], ['guest', undefined, ''], ['sound', 'yes', true], ['sound', false, false], ['set', null, SET], ['set', 'x', SET],
   ]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad }))[k], now, `${k}: ${JSON.stringify(bad)}`);
-  for (const at of ['day', 'free', undefined]) assert.equal('last' in read(JSON.stringify({ ...good, at })), false);
+  for (const at of ['day', '2026-12-24', 'free', undefined]) assert.equal('last' in read(JSON.stringify({ ...good, at })), false);
   for (const half of [JSON.stringify(good).slice(0, 90), 'null', '[]', '7', '"x"', '{']) { assert.ok(damaged(half)); assert.deepEqual(read(half), read(null)); }
   for (const none of [null, '', '{}', JSON.stringify(good)]) assert.ok(!damaged(none));
 });

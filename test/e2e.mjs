@@ -618,13 +618,13 @@ await page.tap('#drip');
   await p.evaluate(() => hangTime.openBoard(4)); assert.equal(await dot(), true); await p.tap('#menu'); await p.tap('.card'); assert.deepEqual([await p.evaluate(() => hangTime.state.id), await dot()], ['2027-01-10', false]);
   await p.evaluate(() => hangTime.openBoard(4)); await p.reload(); await p.waitForFunction(() => window.hangTime); assert.equal(await dot(), false);
   await clock('11'); await looked(); assert.equal(await dot(), true, 'a new day');
-  // The address Share gives opens today's board, on a first visit too. When it was another day's, there or by the clock where
-  // it was sent, it says so. An address that makes no sense is today's as well.
+  // The address Share gives opens today's board, on a first visit too. When it was for a day that isn't in the list, by the
+  // clock where it was sent or because it's old, it says so. An address that makes no sense is today's as well.
   const opened = async hash => { await p.evaluate(() => hangTime.openBoard(4)); await follow(p, hash); const s = await p.evaluate(() => [hangTime.state.id, location.hash, document.getElementById('say').textContent]); assert.deepEqual(s.slice(0, 2), ['2027-01-11', ''], hash); return s[2]; };
   for (const hash of ['#day', '#day=2027-01-11', '#day=', '#day=x', '#day=2027-02-31', '#day=2027-13-01', '#day=1999-01-01', '#day=2027-01-10x']) assert.equal(await opened(hash), 'Everyone gets this board today.', hash);
-  assert.equal(await opened('#day=2027-01-10'), 'That link was for Jan 10’s board. This is today’s.', 'a day late'); assert.equal(await opened('#day=2027-01-12'), 'That link was for Jan 12’s board. This is today’s.', 'a day early');
+  assert.equal(await opened('#day=2027-01-03'), 'That link was for Jan 3’s board. This is today’s.', 'too long ago to be in the list'); assert.equal(await opened('#day=2027-01-12'), 'That link was for Jan 12’s board. This is today’s.', 'a day early');
   // A tool that's new is still introduced, after the first miss or the next time.
-  const unmet = () => p.evaluate(() => { hangTime.state.save.met = {}; }), say = () => p.locator('#say').innerText(); await unmet(); await follow(p, '#day=2027-01-10'); assert.match(await say(), /^That link was/); assert.deepEqual(await p.evaluate(() => hangTime.state.save.met), {});
+  const unmet = () => p.evaluate(() => { hangTime.state.save.met = {}; }), say = () => p.locator('#say').innerText(); await unmet(); await follow(p, '#day=2027-01-12'); assert.match(await say(), /^That link was/); assert.deepEqual(await p.evaluate(() => hangTime.state.save.met), {});
   await follow(p, '#day'); assert.match(await say(), /^(Wrench|Handsaw|Funnel|Elbow|Tape|Magnet|Heat gun|Hammer)\. /); await p.evaluate(m => { hangTime.state.save.met = m; }, met);
   // A day that's done has Share beside the words, with the card gone and after a reload, and it says the same.
   await p.evaluate(() => hangTime.openDay()); assert.equal(await strip(), 'Everyone gets this board today.', 'not done yet'); await spoil(1); await win(p); const text = await shared(); assert.equal(text, 'Hang Time, Monday Jan 11: 🟡🟡⚪ in 1 drop' + site + '11');
@@ -638,6 +638,52 @@ await page.tap('#drip');
   await p.context().close();
   const q = await visit(null, { url: base + '#day' }); assert.equal(await q.evaluate(() => hangTime.state.mode), 'day');
   await q.reload(); await q.waitForFunction(() => window.hangTime); await q.tap('#menu'); assert.match(await q.locator('.card').first().innerText(), /^Board 1\s+The first one\. Start here\.$/);
+  await q.context().close();
+}
+
+// The days before today's hang under its card in the list, for a week, and can still be played: late. The washers count, the
+// days running don't, only today's can be shared, and nothing of one day ends up in another, whenever midnight comes.
+{
+  const met = Object.fromEntries(['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun', 'hammer'].map(k => [k, 1])), p = await visit({ at: 'day', last: 2, got: { 1: 7, 2: 7 }, met }), clock = (day, time = '10:00') => p.clock.setFixedTime(new Date(`${day}T${time}:00`)), list = () => p.tap('#menu');
+  const close = async () => { await p.tap('.close'); await p.waitForTimeout(60); }, tags = async () => { await list(); const all = await p.evaluate(() => [...document.querySelectorAll('.week button')].map(b => b.getAttribute('aria-label') + (b.classList.contains('done') ? ' [gold]' : '') + (b.classList.contains('here') ? ' [here]' : ''))); await close(); return all; }, pick = async name => { await list(); await p.tap(`.week button[aria-label^="${name}"]`); await breath(p); };
+  const now = () => p.evaluate(() => [hangTime.state.mode, hangTime.state.id, document.getElementById('where').textContent, document.getElementById('say').textContent].join(' | ')), day = async key => (await keptIn(p)).day[key], card = () => p.evaluate(() => [...document.querySelectorAll('#result h2, #result p, #result .go button')].map(e => e.textContent)), today = async () => { await list(); const t = await p.locator('.card', { hasText: 'Today’s board' }).locator('span').innerText(); await close(); return t; };
+  const spoil = n => p.evaluate(n => { hangTime.state.board.washers.splice(0, n, ...Array(n).fill([11.5, 0.5])); }, n), looked = () => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }), theirs = async key => assert.deepEqual(await p.evaluate(() => [hangTime.state.board.drop, ...hangTime.state.board.bag]), (b => [b.drop, ...b.bag])(unpack(DAILY[Math.round((Date.parse(key) - Date.parse(DAY_ONE)) / 864e5)])), `${key} has its own board`);
+  // There's nothing before the first day, one day on the second, and never more than a week of them.
+  await clock('2026-12-24'); await p.reload(); await p.waitForFunction(() => window.hangTime); await list(); assert.equal(await p.locator('.week').count(), 0); await close(); await clock('2026-12-23'); assert.deepEqual(await tags(), []); await clock('2026-12-25'); assert.deepEqual(await tags(), ['Thursday, December 24 [here]']); await p.evaluate(() => hangTime.openBoard(2));
+  await clock('2027-01-05'); assert.deepEqual(await tags(), ['Tuesday, December 29', 'Wednesday, December 30', 'Thursday, December 31', 'Friday, January 1', 'Saturday, January 2', 'Sunday, January 3', 'Monday, January 4']);
+  // The 3rd and the 5th are done on their days. The 4th, done late, is gold and has its washers, and doesn't join them up.
+  await clock('2027-01-03'); await p.evaluate(() => hangTime.openDay()); await win(p); await clock('2027-01-05'); await p.evaluate(() => hangTime.openDay()); await win(p); assert.equal((await card())[1], 'First drop. There’s a new one tomorrow.');
+  await pick('Monday, January 4'); assert.equal(await now(), 'day | 2027-01-04 | Jan 4 | This was yesterday’s board. Its washers count, but it’s too late for days running.'); await theirs('2027-01-04'); assert.deepEqual((await tags()).slice(-2), ['Sunday, January 3, done, 3 of 3 washers [gold]', 'Monday, January 4 [here]']);
+  await p.tap('#hint'); await spoil(1); await win(p); assert.deepEqual(await card(), ['In the can.', 'First drop. One washer still up there.', 'On to board 3', 'Try for more'], 'today’s is done already'); await p.tap('#result .plain'); assert.equal(await p.isVisible('#tellday'), false, 'nothing to share');
+  assert.deepEqual(await day('2027-01-04'), { late: true, done: true, drops: 1, got: await p.evaluate(() => hangTime.state.save.day['2027-01-04'].got), best: 1, lines: 1 }); assert.equal((await tags()).at(-1), 'Monday, January 4, done, 2 of 3 washers [gold] [here]'); assert.equal(await today(), 'Tuesday, January 5. Done in 1 drop.', 'no days running');
+  await p.evaluate(() => hangTime.openDay()); assert.equal(await p.isVisible('#tellday'), true, 'today’s can be shared'); await win(p); assert.equal((await card())[1], 'Drop 2. There’s a new one tomorrow.');
+  // Won again late it's a better run, and still late. One that was done on its day stays that, however late it's played again.
+  await pick('Monday, January 4'); await win(p); assert.equal((await card())[1], 'Drop 2. Three washers, up from two.'); assert.deepEqual([(await day('2027-01-04')).late, (await day('2027-01-04')).got], [true, 7]);
+  await pick('Sunday, January 3'); assert.match(await now(), /\| You’ve had this one, washers and all\.$/); assert.equal(await p.isVisible('#tellday'), false); await win(p); assert.equal((await day('2027-01-03')).late, undefined); await clock('2027-01-06'); await p.evaluate(() => hangTime.openDay()); await win(p); assert.equal((await card())[1], 'First drop. 2 days running. There’s a new one tomorrow.', 'the 5th and the 6th');
+  // A reload comes back to the late one with what was hanging, and with today's still to do the card leads there.
+  await clock('2027-01-07'); await pick('Friday, January 1'); assert.match(await now(), /^day \| 2027-01-01 \| Jan 1 \| This was Jan 1’s board\. /); await p.evaluate(() => hangTime.hang(hangTime.state.board.sol.slice(0, 1))); await p.reload(); await p.waitForFunction(() => window.hangTime); assert.match(await now(), /^day \| 2027-01-01 \| Jan 1 \| This was/); assert.equal(await p.evaluate(() => hangTime.state.up.length), 1);
+  await win(p); assert.deepEqual((await card()).slice(2), ['Today’s board', 'On to board 3']); await p.tap('#result .big'); assert.match(await now(), /^day \| 2027-01-07 \|/); assert.equal((await keptIn(p)).at, 'day'); await theirs('2027-01-07');
+  // Midnight, with a late one open: it stays, and is as late as before; done, it makes way for the new day's. What is done on
+  // today's then counts for today.
+  await pick('Saturday, January 2'); await clock('2027-01-08', '00:05'); await looked(); assert.match(await now(), /^day \| 2027-01-02 \| Jan 2 \| This is Jan 2’s board\. Today’s is in the list\.$/); await win(p); assert.deepEqual((await card()).slice(1, 3), ['First drop.', 'Today’s board']); assert.deepEqual([(await day('2027-01-02')).late, await day('2027-01-08'), (await day('2027-01-07')).done], [true, undefined, undefined]);
+  await clock('2027-01-09', '00:05'); await looked(); assert.match(await now(), /^day \| 2027-01-09 \| Jan 9 \| /); assert.deepEqual(await day('2027-01-09'), {}); await win(p); assert.deepEqual((await card()).slice(1, 3), ['First drop. There’s a new one tomorrow.', 'Share']); assert.equal((await day('2027-01-09')).late, undefined);
+  // Off the end of the week with it open, it's still the one that's on the wall, but a reload is today's.
+  await pick('Sunday, January 3'); await clock('2027-01-12'); await looked(); assert.match(await now(), /^day \| 2027-01-12 /, 'that one was done'); await pick('Tuesday, January 5'); await p.evaluate(() => { delete hangTime.state.save.day['2027-01-05'].done; hangTime.openDay('2027-01-05'); }); await clock('2027-01-13'); await looked(); assert.match(await now(), /^day \| 2027-01-05 /); await p.reload(); await p.waitForFunction(() => window.hangTime); assert.match(await now(), /^day \| 2027-01-13 /);
+  // Opened on its day and finished after midnight, it's that day's. Left open for longer than that, it's late.
+  await clock('2027-01-14', '23:55'); await p.evaluate(() => hangTime.openDay()); await clock('2027-01-15', '00:10'); await win(p); assert.deepEqual([(await card()).slice(1, 3), (await day('2027-01-14')).late], [['First drop. Today’s board is up.', 'Share'], undefined]);
+  await p.evaluate(() => hangTime.openDay()); await clock('2027-01-17'); await win(p); assert.deepEqual([(await card()).slice(1, 3), (await day('2027-01-15')).late], [['First drop.', 'Today’s board'], true]);
+  // A link for one of these days opens that day's board, late, and says which it is. One for a day that's too long ago, or
+  // hasn't come yet, opens today's.
+  for (const [n, id, said] of [[16, 16, 'This was yesterday’s board. Its washers count, but it’s too late for days running.'], [10, 10, 'This was Jan 10’s board. Its washers count, but it’s too late for days running.'], [14, 14, 'You’ve had this one, washers and all.'], ['09', 17, 'That link was for Jan 9’s board. This is today’s.'], [18, 17, 'That link was for Jan 18’s board. This is today’s.'], [17, 17, 'Everyone gets this board today.']]) { await p.evaluate(() => hangTime.openBoard(1)); await follow(p, `#day=2027-01-${n}`); const [, day, , words] = (await now()).split(' | '); assert.deepEqual([day, words], [`2027-01-${id}`, said], `a link for the ${n}th`); }
+  await p.context().close();
+  // Somebody whose first board is a late one: today's next, and then board 1.
+  const q = await visit({ met }); await q.clock.setFixedTime(new Date('2027-01-05T10:00:00')); await q.evaluate(() => hangTime.openDay('2027-01-04')); assert.match(await q.locator('#say').innerText(), /^Drag the tools? up onto the wall, then tap Drop\. /); await win(q); assert.deepEqual(await q.locator('#result .go button').allInnerTexts(), ['Today’s board', 'Board 1']); await q.tap('#result .big'); await win(q); await q.evaluate(() => hangTime.openDay('2027-01-04')); await win(q); assert.deepEqual(await q.locator('#result .go button').allInnerTexts(), ['Board 1', 'Again']);
+  // The tags are easy to hit and stay beside each other on every screen, under the card they belong to.
+  for (const [width, height] of [[320, 568], [390, 844], [844, 390], [768, 1024], [1280, 800]]) {
+    await q.setViewportSize({ width, height }); await q.evaluate(() => hangTime.openFree()); await q.tap('#menu');
+    const m = await q.evaluate(() => { const box = e => e.getBoundingClientRect(), all = [...document.querySelectorAll('.week button')].map(box), card = box(document.querySelector('.today .card')); return { wide: Math.min(...all.map((r, i) => (all[i + 1]?.left ?? r.right + 6) - r.left)), high: Math.min(...all.map(r => r.height)), rows: new Set(all.map(r => Math.round(r.top))).size, under: all[0].top - card.bottom, off: Math.max(...all.map(r => r.right)) - innerWidth, spills: [...document.querySelectorAll('.week button')].some(b => b.scrollWidth > b.clientWidth + 1) }; });
+    assert.ok(m.wide >= 40 && m.high >= 44 && m.rows === 1 && m.under > 0 && m.under < 14 && m.off < 0 && !m.spills, `the days at ${width} by ${height}: ${JSON.stringify(m)}`); await q.tap('.close'); await q.waitForTimeout(60);
+  }
   await q.context().close();
 }
 
@@ -1092,7 +1138,8 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 // is shut.
 {
   const done = n => Object.fromEntries([...Array(n).keys()].map(i => [i + 1, 7])), looks = p => p.evaluate(() => { const at = q => { const r = document.querySelector(q)?.getBoundingClientRect(); return !!r?.width && r.top >= 0 && r.bottom <= innerHeight; }; return { scrolled: Math.round(document.getElementById('sheet').scrollTop), here: at('.here'), close: at('.close'), today: at('.top .small') }; });
-  const p = await visit({ at: 13, got: done(12) }); await p.tap('#menu'); assert.deepEqual(await looks(p), { scrolled: 0, here: true, close: true, today: false });
+  const p = await visit({ at: 13, got: done(12) }); await p.clock.setFixedTime(new Date('2027-01-05T10:00:00')); await p.tap('#menu'); const l = await looks(p); assert.deepEqual([l.here, l.close, l.today], [true, true, true], 'with a week of days over it'); await p.tap('.close'); await p.waitForTimeout(60);
+  await p.clock.setFixedTime(new Date('2026-12-24T10:00:00')); await p.tap('#menu'); assert.deepEqual(await looks(p), { scrolled: 0, here: true, close: true, today: false });
   const tag = n => p.locator('.tags button').nth(n - 1), line = n => tag(n).locator('xpath=../../p').innerText();
   assert.equal(await tag(20).getAttribute('aria-label'), 'Board 20, not open yet'); assert.deepEqual([await tag(20).evaluate(e => e.tabIndex), await tag(17).evaluate(e => e.tabIndex)], [-1, 0]); const about = await line(20), top = async () => (await tag(20).boundingBox()).y;
   await tag(20).scrollIntoViewIfNeeded(); await p.waitForTimeout(50); const y = await top(); await tag(20).tap({ force: true }); assert.equal(await line(20), 'Board 20 opens once you’ve done board\u00a017.'); assert.equal(await top(), y, 'the tags stay where they were'); assert.equal(await p.isVisible('#sheet'), true);

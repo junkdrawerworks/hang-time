@@ -71,6 +71,7 @@ let jig = new Map(), canJig = 0, canV = 0, hop = 0, flying = [], rolled = 0, rol
 let dripping = false, nextDrip = 0, lastDrip = 0, lastGot = 0;
 let lastTurn = {};        // each tool comes out of the drawer the way it last hung
 let was = '';             // the wall as it was last kept, packed
+let overdue = '';         // the day whose board was opened after it was over
 let misses = 0;           // on this board since it was opened, or last done
 let past = [], ahead = []; // the ones before it on this board, and the ones that have been undone
 let older = null;         // the chalk line of the run before the last one
@@ -81,7 +82,10 @@ const keyOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const today = () => keyOf(new Date());
 const dayNo = key => Math.round((Date.parse(key + 'T00:00Z') - Date.parse(DAY_ONE + 'T00:00Z')) / 864e5);
 const dayName = (key, long) => new Date(key + 'T12:00').toLocaleDateString('en-US', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'short', day: 'numeric' });
+const daysAgo = key => dayNo(today()) - dayNo(key), whichDay = key => daysAgo(key) === 1 ? 'yesterday' : dayName(key);
 const isDay = key => /^\d{4}-\d\d-\d\d$/.test(key) && key >= DAY_ONE && new Date(key + 'T00:00Z').toJSON()?.slice(0, 10) === key; // no 31st of February
+// The seven days before today that had a board, the oldest first. They can still be played, late.
+const pastDays = () => [7, 6, 5, 4, 3, 2, 1].map(n => { const d = new Date(today() + 'T12:00'); d.setDate(d.getDate() - n); return keyOf(d); }).filter(isDay);
 const chapterOf = n => CHAPTERS.find(c => n >= c.from && n <= c.to);
 const theChapter = c => 'the ' + c.name.toLowerCase().replace(/^the /, ''); // as it goes in a sentence
 const isDone = n => save.got[n] !== undefined;
@@ -105,7 +109,7 @@ function fitWords() {
   on.hidden = mode !== 'board' || !(isDone(id) || (misses >= 12 && nextOpen() && !learning())) || !quiet;
   on.textContent = +id === BOARDS.length ? 'All boards' : 'Next board';
   // The day's has Share, or for a while a box to copy from in its place, so it's the thing round it that comes and goes.
-  share.hidden = mode !== 'day' || !save.day[id]?.done || !quiet;
+  share.hidden = mode !== 'day' || !save.day[id]?.done || isLate() || !quiet;
   if (over() && !(on.hidden && share.hidden)) { on.hidden = share.hidden = true; over(); }
 }
 // What a screen reader is told, on a line of its own that's never seen: the words on screen give way to buttons, and where
@@ -164,12 +168,15 @@ function openBoard(n) {
   $('where').textContent = `Board ${id}`;
   greet();
 }
-function openDay(sent) { // sent: the day it was that a link was for
-  mode = 'day'; id = today(); save.at = 'day'; save.day[id] ??= {};
+function openDay(key, sent) { // today's, or a past day's by its key. sent: the day it was that a link was for
+  mode = 'day'; id = key || today(); overdue = id < today() ? id : ''; save.at = overdue || 'day'; save.day[id] ??= {};
   start(unpack(DAILY[Math.max(0, dayNo(id)) % DAILY.length]));
   $('where').textContent = dayName(id);
   greet(sent !== id && sent);
 }
+// A day's board that was opened on its day is that day's, though it may be finished after midnight. Any other is late: its
+// washers count, but not for the days running, and there's nothing to share.
+const isLate = () => mode === 'day' && (overdue === id || daysAgo(id) > 1);
 function openFree(whose = 'free', sent = '') { // their own wall, or the one that came by link: `sent` when it has just come
   mode = 'free'; id = save.at = whose;
   board = { drop: 5.5, can: { x: 10, y: BENCH }, fixed: [], bag: [], sol: [], washers: [] };
@@ -183,9 +190,10 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
   if (whose === 'guest') tell('Somebody sent you this wall. Press Keep dropping to hear it.' + (save.free ? ' Yours is still in Free hang.' : ''));
   layOut();
 }
-// What an address can ask for. #day=2026-12-24 comes after the text Share makes, and is always today's board. Messages are
-// read the next day, or in another time zone, so it says so when the text was about another one. #w=… is a wall, and it never
-// touches their own: it has a place of its own in the save, and stays there until the next one.
+// What an address can ask for. #day=2026-12-24 comes after the text Share makes. Messages are read the next day, or in another
+// time zone: for as long as that day's board is in the list it opens that one, late, and otherwise today's, and says that the
+// text was about another. #w=… is a wall, and it never touches their own: it has a place of its own in the save, and stays
+// there until the next one.
 function fromLink() {
   const day = /^#day(?:=(.*))?$/.exec(location.hash), link = /^#w=(.*)/.exec(location.hash);
   if (!day && !link) return false;
@@ -194,7 +202,7 @@ function fromLink() {
   if (link) try { code = decodeURIComponent(link[1].replace(/%.?$/, '')); } catch { /* not one of ours */ }
   if (!$('sheet').hidden) hide();
   const b = unpack(code);
-  if (day) openDay(isDay(day[1]) && day[1]);
+  if (day) openDay(pastDays().find(key => key === day[1]), isDay(day[1]) && day[1]);
   else if (b && fitting(b.sol, { ...b, fixed: [] }, true).length) {
     openFree('guest', code);
     if (code.split('|').length < 6) tell('That link was cut short, so some of this wall may be missing.');
@@ -266,7 +274,7 @@ function newDay() {
   asOf = today();
   if (mode === 'day' && id < asOf) {
     if (save.day[id]?.done) openDay();
-    else { dress(); tell(`This is ${dayNo(asOf) - dayNo(id) === 1 ? 'yesterday' : dayName(id)}’s board. Today’s is in the list.`); }
+    else { dress(); tell(`This is ${whichDay(id)}’s board. Today’s is in the list.`); }
   } else dress();
   refill();
 }
@@ -286,6 +294,7 @@ function greet(sent) {
   else if (day && unstarted()) say(`Drag the tool${board.bag.length > 1 ? 's' : ''} up onto the wall, then tap Drop. The ball goes in the can.`); // a day's link is how some people find the game
   else if (sent) say(`That link was for ${dayName(sent)}’s board. This is today’s.`);
   else if (learning()) { say(FOLLOW); save.met.wrench = 1; }
+  else if (isLate() && !day.done) say(`This was ${whichDay(id)}’s board. Its washers count, but it’s too late for days running.`);
   else if (id === '2') say('Pull the yellow handle, or tap the tool again, to swing it.');
   else if (day?.done) say(missing ? `You’ve had this one. ${still}` : 'You’ve had this one, washers and all.');
   else if (fresh) introduce(fresh);
@@ -807,7 +816,7 @@ function won(b) {
   if (mode === 'board') { firstWin(save, id); if (firstTime || bits(got) > bits(best)) save.got[id] = got; }
   else {
     const d = save.day[id] ?? {};
-    save.day[id] = { ...d, done: true, drops: d.drops ?? n };
+    save.day[id] = { ...d, ...(isLate() && !d.done && { late: true }), done: true, drops: d.drops ?? n };
     if (d.got === undefined || bits(got) > bits(d.got)) Object.assign(save.day[id], { got, best: n, lines: save.lines[id] ?? 0 });
   }
   // The last board missing from a chapter, the last of them all, and the last washer each get a line of their own, once.
@@ -819,12 +828,11 @@ function won(b) {
   if (extras) save.met.washers = 1;
   keep(); dress();
   if (!keeping) lost ||= 'say';
-  const run = mode === 'day' ? streak() : 0;
+  const late = isLate(), gone = mode === 'day' && id < today(), run = mode === 'day' && !late ? streak() : 0; // gone: it's past midnight
   const newcomer = mode === 'day' && !Object.keys(save.got).length; // the boards that show how it all works are still to come
   const lines = missing && !newcomer && !save.lines[id] ? ' The outlines go past all three.' : ''; // before what there might be no room for
   const bitsOf = [n === 1 ? 'First drop' : `Drop ${n}`, spare ? `with ${spare === 1 ? 'a tool' : spare + ' tools'} to spare` : ''].filter(Boolean).join(', ') + '.' + (more || (first && !lines ? ` First time: drop ${first}.` : ''));
-  const late = mode === 'day' && id < today(); // it's gone midnight
-  const next = mode === 'day' ? lines + (run > 1 ? ` ${run} days running.` : '') + (late ? ' Today’s board is up.' : more || lines ? '' : ' There’s a new one tomorrow.') : (missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '') + lines;
+  const next = mode === 'day' && !late ? lines + (run > 1 ? ` ${run} days running.` : '') + (gone ? ' Today’s board is up.' : more || lines ? '' : ' There’s a new one tomorrow.') : (missing && !more ? ` ${NUMBER[missing]} washer${missing > 1 ? 's' : ''} still up there.${extras ? missing > 1 ? ' They’re extras.' : ' It’s an extra.' : ''}` : '') + lines;
   const box = $('result');
   box.innerHTML = '<div><h2></h2><p></p><div class="row"></div></div><div class="go"></div>';
   box.querySelector('h2').textContent = ending ? ending[0] : missing ? 'In the can.' : 'In the can, washers and all.';
@@ -833,10 +841,12 @@ function won(b) {
   box.querySelector('.row').append(...washersRow(got));
   show(() => popIn(box.querySelectorAll('.has')));
   const go = box.querySelector('.go'), btn = (text, cls, f) => { const x = document.createElement('button'); x.type = 'button'; x.className = cls; x.textContent = text; x.addEventListener('click', e => { if (soon(e, 'end')) return; mark('board'); f(e); if (!e.detail && phase === 'hang' && $('sheet').hidden) toWall(); }); go.append(x); return x; };
-  const main = mode === 'day' ? btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
-  if (newcomer) btn('Board 1', 'plain', () => openBoard(1));
-  else if (late && !missing) btn('Today’s board', 'plain', () => openDay());
-  else if (mode === 'day' && !missing) btn(`${lastBoard() === save.last ? 'Back' : 'On'} to board ${lastBoard()}`, 'plain', () => openBoard(lastBoard()));
+  const toBoard = cls => { const n = newcomer ? 1 : lastBoard(); return btn(newcomer ? 'Board 1' : `${n === save.last ? 'Back' : 'On'} to board ${n}`, cls, () => openBoard(n)); }, toDay = cls => btn('Today’s board', cls, () => openDay());
+  const onlyBoards = late && save.day[today()]?.done; // after a late one: today's, if that's still to do
+  const main = mode === 'day' ? onlyBoards ? toBoard('big') : late ? toDay('big') : btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
+  if (newcomer && !onlyBoards) toBoard('plain');
+  else if (gone && !late && !missing) toDay('plain');
+  else if (mode === 'day' && !missing && !onlyBoards) toBoard('plain');
   else btn(missing && !ending ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
   box.hidden = false;
   announce(`${box.querySelector('h2').textContent} ${box.querySelector('p').textContent}`);
@@ -849,9 +859,9 @@ function popIn(list, n = 0) {
   if (n < list.length) popping = setTimeout(() => { snd.washer(n); popIn(list, n + 1); }, n ? 120 : 300);
 }
 function again() { clearTimeout(popping); phase = 'hang'; $('result').hidden = true; dress(); }
-function streak() { // days running up to today, or to yesterday while today's is still to do
+function streak() { // days running up to today, or to yesterday while today's is still to do. One that was done late isn't one of them
   let n = 0;
-  for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { if (save.day[keyOf(d)]?.done) n++; else if (keyOf(d) !== today()) return n; }
+  for (const d = new Date(today() + 'T12:00'); ; d.setDate(d.getDate() - 1)) { const day = save.day[keyOf(d)]; if (day?.done && !day.late) n++; else if (keyOf(d) !== today()) return n; }
 }
 
 async function send(text, url, button) {
@@ -1044,8 +1054,18 @@ function fill() {
   top.querySelector('.close').addEventListener('click', shut); day.addEventListener('click', go(openDay)); free.addEventListener('click', go(() => openFree()));
   const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = mode === 'board' ? +id : lastBoard();
   const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', go(f)); modes.append(b); };
+  const tag = (words, about, done, got, here, f) => { // a hang tag: gold and ticked when it's done, with its washers
+    const b = el('button', done ? 'done' : ''), dots = el('em'), washers = done ? bits(got ?? 0) : 0; b.type = 'button';
+    for (let i = 0; i < 3; i++) dots.append(el('i', i < washers ? 'has' : ''));
+    b.append(...words, dots); b.setAttribute('aria-label', about + (done ? `, done, ${washers} of 3 washers` : '')); if (here) { b.classList.add('here'); b.setAttribute('aria-current', 'true'); }
+    b.addEventListener('click', f); return b;
+  };
   if (mode !== 'board') card(`Board ${here}`, save.last || furthest() ? 'Carry on where you were.' : 'The first one. Start here.', () => openBoard(here));
   card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done${d.drops ? ` in ${plural(d.drops, 'drop')}` : ''}${run > 1 ? `, ${run} days running` : ''}.` : run > 1 ? `${run} days running. Today’s is waiting.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
+  // Under it the days before, for whoever missed one. On the first day there are none, and no row.
+  const before = pastDays(), week = el('div', 'week'), under = el('div', 'today'); week.setAttribute('role', 'group'); week.setAttribute('aria-label', 'The days before today');
+  for (const k of before) week.append(tag([el('small', '', dayName(k, true).slice(0, 3)), String(+k.slice(8))], dayName(k, true), !!save.day[k]?.done, save.day[k]?.got, mode === 'day' && id === k, go(() => openDay(k))));
+  if (before.length) { modes.append(under); under.append(under.previousSibling, week); }
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
   if (unpack(save.guest)?.sol.length) card('The wall you were sent', 'It came in a link. Change what you like: yours is still in Free hang.', () => openFree('guest'));
   const note = el('section', 'wall note', '<button type="button">How to hang and swing things</button>');
@@ -1060,12 +1080,9 @@ function fill() {
     h.textContent = c.name; h.append(' ', count(tally(c))); p.textContent = about; p.setAttribute('role', 'status');
     const tell = n => { told?.(); told = () => { p.textContent = about; p.className = ''; }; p.className = 'told'; p.style.minHeight = p.getBoundingClientRect().height + 'px'; p.textContent = `Board ${n} opens once you’ve done board\u00a0${n - 3}.`; p.scrollIntoView({ block: 'nearest' }); }; // in place of what the tool does, so nothing moves
     for (let n = c.from; n <= c.to; n++) {
-      const b = el('button'), got = save.got[n]; b.type = 'button'; b.append(String(n));
-      const dots = el('em'); for (let i = 0; i < 3; i++) dots.append(el('i', got !== undefined && i < bits(got) ? 'has' : '')); b.append(dots);
-      b.classList.toggle('done', got !== undefined); b.classList.toggle('here', here === n); if (here === n) b.setAttribute('aria-current', 'true');
-      if (!isOpen(n)) { b.setAttribute('aria-disabled', 'true'); b.tabIndex = -1; } // a tap says why; Tab goes past
-      b.setAttribute('aria-label', `Board ${n}${got !== undefined ? `, done, ${bits(got)} of 3 washers${save.won[n] ? `, first time on drop ${save.won[n]}` : ''}` : isOpen(n) ? '' : ', not open yet'}`);
-      b.addEventListener('click', isOpen(n) ? go(() => openBoard(n)) : () => tell(n));
+      const got = save.got[n], shows = isOpen(n), b = tag([String(n)], `Board ${n}`, got !== undefined, got, here === n, shows ? go(() => openBoard(n)) : () => tell(n));
+      if (!shows) { b.setAttribute('aria-disabled', 'true'); b.tabIndex = -1; } // a tap says why; Tab goes past
+      const more = !shows ? ', not open yet' : got !== undefined && save.won[n] ? `, first time on drop ${save.won[n]}` : ''; if (more) b.setAttribute('aria-label', b.getAttribute('aria-label') + more);
       g.append(b);
     }
     s.append(h, p, g); page.append(s);
@@ -1128,7 +1145,7 @@ addEventListener('hashchange', fromLink); // the game may be open already when t
 if (fromLink()) { /* that's what they came for */ }
 else if (save.at === 'guest' && save.guest) openFree('guest');
 else if (save.at === 'free' || save.at === 'guest') openFree();
-else if (save.at === 'day') openDay();
+else if (save.at === 'day' || isDay(save.at)) openDay(pastDays().find(key => key === save.at));
 else openBoard(+save.at || 1);
 document.fonts?.ready.then(() => { painter.refresh(); shelfOf = ''; dress(); });
 Promise.all(['20px "Dela Gothic One"', '700 20px Barlow'].map(f => document.fonts?.load(f))).then(() => { painter.refresh(); shelfOf = ''; dress(); }).catch(() => {});

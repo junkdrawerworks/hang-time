@@ -57,7 +57,9 @@ const phone = { width: 390, height: 760 };
 }
 {
   const got = {}; [7, 7, 5, 7, 3, 7, 6, 7, 7, 1, 7, 4, 7, 7, 2, 7, 7, 3].forEach((g, i) => { got[i + 1] = g; });
-  const page = await open(phone, 2, { got, at: 19 });
+  const day = { '2027-01-04': { done: true, got: 7 }, '2027-01-05': { done: true, got: 3 }, '2027-01-07': { done: true, got: 7 }, '2027-01-08': { done: true, got: 1 } };
+  const page = await open(phone, 2, { got, day, at: 19 });
+  await page.clock.setFixedTime(new Date('2027-01-10T10:00:00')); // a Sunday, with a week of days behind it
   await page.tap('#menu'); await page.evaluate(() => { document.getElementById('sheet').scrollTop = 0; });
   await save(page, 'docs/phone-boards.png');
   await page.context().close();

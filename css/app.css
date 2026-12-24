@@ -142,16 +142,23 @@ header { display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10p
 .wall p { margin: 0 2px 11px; font-size: 14.5px; font-weight: 500; color: #cfe5de; max-width: 60ch; }
 .wall .told { color: #ffd35c; font-weight: 600; }
 .tags { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
-.tags button { position: relative; background: #f1dfb2; border-radius: 5px; padding: 15px 2px 5px; font: 400 17px/1 var(--display); color: var(--ink); display: grid; justify-items: center; gap: 5px; box-shadow: var(--ring), 0 2px 5px rgba(0, 0, 0, .4); min-height: 58px; }
-.tags button::before { content: ''; position: absolute; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--teal-deep); }
-.tags button:hover:not([aria-disabled]) { background: #fff3cf; }
-.tags button.done { background: #ffd35c; }
-.tags button.done::after { content: ''; position: absolute; top: 3px; right: 7px; width: 5px; height: 10px; border: solid #6b4300; border-width: 0 2.5px 2.5px 0; border-radius: 1px; transform: rotate(40deg); } /* a pencil tick */
-.tags button.here { outline: 3px solid #fff6dc; outline-offset: 1px; }
+.tags button, .week button { position: relative; background: #f1dfb2; border-radius: 5px; padding: 15px 2px 5px; font: 400 17px/1 var(--display); color: var(--ink); display: grid; justify-items: center; gap: 5px; box-shadow: var(--ring), 0 2px 5px rgba(0, 0, 0, .4); min-height: 58px; }
+.tags button::before, .week button::before { content: ''; position: absolute; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--teal-deep); }
+.tags button:hover:not([aria-disabled]), .week button:hover { background: #fff3cf; }
+.tags button.done, .week button.done { background: #ffd35c; }
+.tags button.done::after, .week button.done::after { content: ''; position: absolute; top: 3px; right: 7px; width: 5px; height: 10px; border: solid #6b4300; border-width: 0 2.5px 2.5px 0; border-radius: 1px; transform: rotate(40deg); } /* a pencil tick */
+.tags button.here, .week button.here { outline: 3px solid #fff6dc; outline-offset: 1px; }
 .tags button[aria-disabled] { background: #84a79e; color: var(--teal-deep); box-shadow: var(--ring); cursor: default; }
-.tags em { display: flex; gap: 2px; height: 9px; }
-.tags em i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid rgba(28, 37, 38, .4); }
-.tags em i.has { border: 3px solid #9a5b00; }
+.tags em, .week em { display: flex; gap: 2px; height: 9px; }
+.tags em i, .week em i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid rgba(28, 37, 38, .4); }
+.tags em i.has, .week em i.has { border: 3px solid #9a5b00; }
+/* The days before today's, smaller, under its card. */
+.today { display: flex; flex-direction: column; gap: 9px; } .today .card { flex: 1; }
+@media (min-width: 500px) { .today { grid-column: span 2; } } /* there are two columns or three */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.week button { padding: 13px 0 5px; gap: 3px; font-size: 15px; }
+.week small { font: 700 11px/1 Barlow, sans-serif; color: #6d5626; }
+.week em { gap: 1.5px; height: 7px; } .week em i { width: 7px; height: 7px; } .week em i.has { border-width: 2.5px; }
 @media (hover: none) { .keys { display: none; } }
 .kinds { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
 .kinds li { display: grid; grid-template-columns: 58px 1fr; gap: 12px; align-items: center; font-size: 15px; font-weight: 500; color: #e3f0eb; }

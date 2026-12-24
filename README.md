@@ -9,7 +9,7 @@
   &nbsp;
   <img src="docs/phone-free.png" alt="Free hang: seven wrenches of different sizes on the board with several ball bearings falling through them" width="250">
   &nbsp;
-  <img src="docs/phone-boards.png" alt="The list of boards, drawn as numbered hang tags on a peg board, some of them gold with washers under the number" width="250">
+  <img src="docs/phone-boards.png" alt="The list of boards, drawn as numbered hang tags on a peg board, some of them gold with washers under the number, and the last seven days as smaller tags under today's" width="250">
 </p>
 
 ## How it plays
@@ -20,7 +20,7 @@
 - **Undo** takes back anything you did to the wall, Clear in Free hang included, up to two hundred steps.
 - **Three brass washers** hang on every board. They're extras.
 - **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time. Let the tool go over it and it hangs that way, swing and all.
-- **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday.
+- **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday. The last seven days hang under it in the list, for whoever missed one. Played late, the washers count, but the day isn't one of your days running and can't be shared.
 - **Free hang** has every tool and as many as you like. The five wrenches are tuned, and each says its note when you hang it, so with a ball dropping every second or so, the board plays a tune. Share sends your wall as a link, in the time you set. One that somebody sends you has a place of its own beside yours.
 - On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down. [ and ] (or N) go from one tool to the next, and in Free hang to the tin and the can too, which the arrows slide. Esc puts back whatever you're dragging, H paints an outline and M is the sound. Ctrl+Z (or Cmd+Z) undoes, and with Shift it does it again.
 - No account and no server. Your boards and washers stay in your browser. It works offline and installs to a phone's home screen.

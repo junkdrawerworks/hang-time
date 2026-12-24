@@ -3,12 +3,13 @@
 //
 // got: board → which washers, on its best run (bits). up: board → what's hanging. lines: board → outlines shown.
 // drops: board → drops so far. won: board → how many the first win took (see firstWin). set: which release's boards the
-// numbers mean (SET in js/boards.js). at: what's open, a board's number, 'day', 'free' or 'guest'. last: the
-// numbered board they were on last, whatever is open. free: their own wall in
-// Free hang, packed (js/code.js). guest: the last one that came by link.
+// numbers mean (SET in js/boards.js). at: what's open, a board's number, 'day', the date of a day that's played late, 'free'
+// or 'guest'. last: the numbered board they were on last, whatever is open. free: their own wall in Free hang, packed
+// (js/code.js). guest: the last one that came by link.
 //
 // day: date → done, drops (how many the first win took), got (the washers on the best run), best (which drop that was) and
-// lines (the outlines painted by then). There's an empty one from when the day's board is opened.
+// lines (the outlines painted by then). late: true when it was done after its day, so it's not one of the days running.
+// There's an empty one from when the day's board is opened.
 //
 // What was won is kept a second time, under a key of its own (COPY): got, won and day, and the set they go with. The first
 // release doesn't know that key. A tab of it that's still open writes the whole save back as it first read it, and with
@@ -39,10 +40,10 @@ export function read(text, set = SET, redone = REDONE) {
   const only = (k, ok) => { save[k] = isMap(save[k]) ? { ...save[k] } : {}; for (const n of Object.keys(save[k])) if (!ok(save[k][n])) delete save[k][n]; };
   for (const k of ['got', 'lines', 'drops', 'won']) only(k, isNumber);
   only('up', x => typeof x === 'string'); only('met', x => !!x); only('day', isMap);
-  for (const [n, d] of Object.entries(save.day)) { save.day[n] = { ...d }; for (const k of ['drops', 'got', 'best', 'lines']) if (!isNumber(d[k])) delete save.day[n][k]; }
+  for (const [n, d] of Object.entries(save.day)) { save.day[n] = { ...d }; for (const k of ['drops', 'got', 'best', 'lines']) if (!isNumber(d[k])) delete save.day[n][k]; if (d.late !== true) delete save.day[n].late; }
   for (const k of ['free', 'guest']) if (typeof save[k] !== 'string') save[k] = '';
   if (typeof save.sound !== 'boolean') save.sound = true;
-  if (!['day', 'free', 'guest'].includes(save.at)) save.at = Math.max(1, Math.round(+save.at) || 1);
+  if (typeof save.at !== 'string' || !/^(day|free|guest|\d{4}-\d\d-\d\d)$/.test(save.at)) save.at = Math.max(1, Math.round(+save.at) || 1);
   const last = Math.round(+(save.last ?? had?.at)); // before last was kept, at says it if a board was open
   if (last >= 1) save.last = last; else delete save.last;
   for (const s of Object.keys(redone)) if (s > from) for (const n of redone[s]) for (const k of ['up', 'lines', 'drops', 'won']) delete save[k][n];
@@ -76,10 +77,11 @@ export function fold(save, text, mine = new Map(), set = SET, redone = REDONE) {
   for (const k of Object.keys(other)) if (!KNOWN.includes(k)) save[k] = other[k]; // a newer release's, kept for it
 }
 // One day's board, played in both: done if either did it, in the fewest drops, with the better run's washers and how that
-// run went.
+// run went. It's late only if neither did it on its day.
 function oneDay(a, b) {
   const worth = d => (d.got === undefined ? -1 : bits(d.got) * 1e6 - (d.best ?? 1e5)), [top, low] = worth(b) > worth(a) ? [b, a] : [a, b], d = { ...low, ...top };
   if (low.done) d.done = true;
+  if (d.done && [a, b].every(x => x.late || !x.done)) d.late = true; else delete d.late;
   if (a.drops && b.drops) d.drops = Math.min(a.drops, b.drops);
   if (top.got !== undefined) for (const k of ['best', 'lines']) if (top[k] === undefined) delete d[k];
   return d;
