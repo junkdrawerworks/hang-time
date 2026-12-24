@@ -160,6 +160,7 @@ function openFree(whose = 'free', sent = '') { // their own wall, or the one tha
 function fromLink() {
   const day = location.hash === '#day', link = /^#w=(.*)/.exec(location.hash);
   if (!day && !link) return false;
+  halt(); // before anything else changes: the ball may be in the can
   let code = '';
   if (link) try { code = decodeURIComponent(link[1].replace(/%.?$/, '')); } catch { /* not one of ours */ }
   if (!$('sheet').hidden) hide();
@@ -413,13 +414,13 @@ function hangSomewhere(k, s) { // tapped, or picked with the keyboard: hang it o
   if (mode !== 'free' && left(k) < 1) { goRound(1, up.filter(t => t.k === k)); return; }
   const t = take(k, s), line = linesFor(t)[0], n = line ? onto(t, line) : settle(t, 5, 6.5, 12);
   if (!n) { snd.nope(); tell('There’s no room for it.'); return; }
-  halt();
+  halt(); if (phase === 'won') return;
   up.push(n); sel = n; hung(n); moved(n);
 }
 // With the keys: on to the next thing that's hanging, or the one before, and in Free hang the tin and the can as well.
 function goRound(by, list = mode === 'free' ? [...up, 'tin', 'can'] : up) {
   if (!list.length || phase === 'won') return;
-  halt(); if (telling) hush();
+  halt(); if (phase === 'won') return; if (telling) hush();
   const at = list.indexOf(slider || sel), it = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
   [sel, slider] = typeof it === 'string' ? [null, it] : [it, ''];
   touched(); dress(); announce(describe(it));
@@ -481,7 +482,7 @@ cv.addEventListener('pointerdown', e => {
     return;
   }
   if (!t) { if (sel) { sel = null; dress(); } return; }
-  halt();
+  halt(); if (phase === 'won') return;
   drag = { t, had: sel === t, from: { c: t.c, row: t.row }, dx: x - t.c - 0.5, dy: y - t.row - 0.5, fx: t.c + 0.5, fy: t.row + 0.5, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false, touch, far: 0 };
   sel = t;
   hold(e); dress();
@@ -509,7 +510,7 @@ addEventListener('pointermove', e => {
     if (Math.hypot(dx, dy) < 7 || (drag.touch && drag.tray.style.touchAction === (Math.abs(dx) > Math.abs(dy) ? 'pan-x' : 'pan-y'))) return; // that's a scroll
     const { k, s } = drag.tray.dataset;
     if (mode !== 'free' && left(k) < 1) { drag = null; return; }
-    halt();
+    halt(); if (phase === 'won') { drag = null; return; }
     const t = take(k, s), [mx, my] = middleOf(t);
     drag = { t, fresh: true, dx: mx, dy: my + (drag.touch ? 1.5 : 0), id: drag.id, moved: true };
     sel = null; justDragged = true; back = null;
@@ -588,17 +589,24 @@ $('grip').addEventListener('click', e => {
 const toWall = () => cv.focus({ preventScroll: true }); // for the keys, from a button that has gone
 // With a tool in one hand, the other can't press anything. (A key can, and on some phones a second finger.)
 $('app').addEventListener('click', e => { if (drag) { e.stopPropagation(); e.preventDefault(); } }, true);
+// Somebody going for Stop with Space as the card comes up, or still holding it down from the drop, would press the button
+// that has just appeared, and never see the card. So that one is spent. Its keyup is too, because some browsers press a
+// button with that.
+let spent = false;
+addEventListener('keyup', e => { if (e.key === ' ' && spent) { spent = false; e.preventDefault(); } });
 addEventListener('keydown', e => {
+  if (!e.repeat) spent = false;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); undo(!e.shiftKey); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
   const onButton = e.target.closest?.('button, input:not(#beat), a'); // Space means nothing to a slider
   const k = e.key.toLowerCase(), go = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
   if (drag) { if (k === 'escape') callOff(); if (k.length === 1 || go) e.preventDefault(); return; }
-  if (k === ' ' && !onButton) { e.preventDefault(); if (e.repeat && mode !== 'free') return; press(); return; }
+  if (k === ' ' && phase === 'won' && (e.repeat || performance.now() - last.end < 350)) { spent = true; e.preventDefault(); return; }
+  if (k === ' ' && !onButton) { spent = true; e.preventDefault(); if (e.repeat && mode !== 'free') return; press(); return; }
   if (k === 'h') return $('hint').click();
   if (k === 'm') return $('sound').click();
-  if (k === 'escape') { if (sel || slider) { sel = null; slider = ''; dress(); } else halt(); return; }
+  if (k === 'escape') { if (sel || slider) { sel = null; slider = ''; dress(); } else stop(); return; }
   if (k === '[' || k === ']' || k === 'n') { goRound(k === '[' ? -1 : 1); return; }
   if (slider && go?.[0] && !e.target.closest?.('input')) { e.preventDefault(); slide(go[0]); return; }
   if (!sel) return;
@@ -653,7 +661,7 @@ function press() {
     if (world.balls.length < 40) { world.drop(board.drop); snd.leave(); }
     poke(); return;
   }
-  if (phase === 'run') { halt(); return; }
+  if (phase === 'run') { stop(); return; }
   if (phase === 'won') again();
   older = chalk; loose = back = null; jig.clear();
   sel = null; phase = 'run'; over = 0; trail = []; steps = 0; acc = 0; rim = false;
@@ -665,12 +673,20 @@ function press() {
 }
 $('drop').addEventListener('click', e => { if (soon(e, 'board') || soon(e, 'end') || (phase === 'run' && soon(e, 'drop', 300))) return; press(); });
 
+// The card comes up most of a second after the ball has gone in. Whatever is done in between, it's a win: so halt() can
+// end in the card, and whoever goes on after it looks at phase first.
+const landed = () => phase === 'run' && ball?.state === 'can';
 function halt() { // stop the run where it is, and leave its chalk line
   if (telling) hush();
   if (mode === 'free' || phase !== 'run') return;
+  if (landed()) { done(); return; }
   if (steps >= LONG) say('');
   hammersHome();
   phase = 'hang'; chalk = trail; world = null; ball = null; snd.quiet(); dress();
+}
+function stop() { // the same, by somebody who meant to, and has nothing else in hand
+  if (phase !== 'run') return;
+  halt(); if (phase === 'hang') say('Stopped. The chalk line is how far it got.');
 }
 function done() { // the ball has stopped being interesting
   const b = ball, state = b.state, [x] = trail[trail.length - 1]; // the ball has rolled on since it landed
@@ -790,7 +806,8 @@ function shareDay(e) {
 $('undo').addEventListener('click', () => { undo(); });
 $('hint').addEventListener('click', () => {
   if (mode === 'free' || phase === 'won') return;
-  halt(); sel = null;
+  halt(); if (phase === 'won') return;
+  sel = null;
   const n = save.lines[id] ?? 0;
   if (n >= board.sol.length) say('Every tool has its outline now.');
   else { save.lines[id] = n + 1; say(`Painted an outline for ${THE[board.sol[n].k]}.`); announce(`Painted an outline. ${describe(board.sol[n])}.`); keep(); }
@@ -1013,7 +1030,8 @@ function fit() {
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);
 for (const turned of [wideLayout, matchMedia('(orientation: portrait)')]) turned.addEventListener('change', callOff);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.sleep(); then = 0; } else { snd.wake(false); lookedAt(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (landed()) done(); snd.sleep(); then = 0; } else { snd.wake(false); lookedAt(); } });
+addEventListener('pagehide', () => { if (landed()) done(); });
 addEventListener('pageshow', lookedAt); addEventListener('focus', lookedAt);
 function lookedAt() { catchUp(); newDay(); }
 addEventListener('storage', e => { if (e.key === KEY) catchUp(); });

@@ -496,7 +496,7 @@ await page.tap('#drip');
   assert.match(await today(), /January 7\. 2 days running\. Today’s is waiting\.$/);
   // Not done: it stays, and says so, once. A win counts for its own day.
   await clock('08', '00:10'); assert.equal(await looked(), 'day | 2027-01-07 | This is yesterday’s board. Today’s is in the list.');
-  await p.evaluate(() => hangTime.press()); await p.evaluate(() => hangTime.press()); assert.equal(await looked(), 'day | 2027-01-07 | ');
+  await p.evaluate(() => hangTime.press()); await p.evaluate(() => hangTime.press()); assert.equal(await looked(), 'day | 2027-01-07 | Stopped. The chalk line is how far it got.');
   await win(p); assert.match(await card(), /^Drop 2\. 3 days running\. Today’s board is up\.$/); assert.equal(await p.locator('#result .plain').innerText(), 'Today’s board');
   await p.tap('#result .plain'); assert.equal(await p.evaluate(() => hangTime.state.id), '2027-01-08');
   // In the middle of a run, or two days on.
@@ -527,6 +527,33 @@ await page.tap('#drip');
   await follow(p, wallLink('5.5|2,16.2|||t4720,m8300||2.2')); assert.equal(await beat(), '2.2,2.2 s,2.2');
   await follow(p, wallLink('5.5|2,16.2|||t4720,m8300|')); assert.equal(await beat(), '1.6,1.6 s,', 'a link from before keeps the usual time');
   await p.evaluate(() => hangTime.openFree()); assert.equal(await beat(), '0.9,0.9 s,0.9');
+  await p.context().close();
+}
+
+// The card comes up most of a second after the ball has gone in. Whatever is done in between, the win is kept, and nothing
+// that was touched ends up in the hand or on the wall behind the card.
+{
+  const ways = {
+    'Stop': async p => { await breath(p); await p.tap('#drop'); }, 'the list': p => p.tap('#menu'), 'the outline button': p => p.tap('#hint'), 'Undo': p => p.tap('#undo'), 'Esc': p => p.keyboard.press('Escape'), 'a reload': async p => { await p.reload(); await p.waitForFunction(() => window.hangTime); },
+    'a tool on the wall': async (p, hand) => { const [x, y] = await p.evaluate(() => { const t = hangTime.state.up[0]; return [t.c + 0.5, t.row + 0.5]; }); await hand.tap(...await hand.at(x, y)); },
+    'a tool in the drawer': p => p.tap('#drawer [data-k="tape"]'), 'one that’s up already': p => p.tap('#drawer [data-k="wrench"]'), 'a drag': async (p, hand) => hand.drag(await hand.middle('#drawer [data-k="tape"]'), await hand.at(9, 4)),
+    'a drag from before the card': async (p, hand) => { const from = await hand.middle('#drawer [data-k="tape"]'); await hand.send('touchStart', ...from); await p.evaluate(() => run()); await hand.drag(from, await hand.at(9, 4)); },
+    'the page put away': p => p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }),
+    'a link': p => follow(p, wallLink('5.5|2,16.2|||t4720|')), 'the day’s link': p => follow(p, '#day'),
+  }, card = { 'the list': 'won,3,true,true', 'Undo': 'hang,3,false,false', 'a reload': 'hang,3,false,false', 'a link': 'hang,guest,false,false', 'the day’s link': 'hang,day,false,false' };
+  const into = async open => { // the ball has just gone in, and the frames wait
+    const p = await visit({ at: 3, last: 3, got: { 1: 7, 2: 7 }, met: { wrench: 1, free: 1 } }, { before: byHand, deviceScaleFactor: 1 }), hand = await finger(p);
+    await p.evaluate(open => { if (open) hangTime[open](); const s = hangTime.state; s.board.bag.push('tape'); hangTime.hang(s.board.sol); hangTime.press(); for (let i = 0; i < 900 && hangTime.state.balls[0].state !== 'can'; i++) step(); step(3); }, open);
+    assert.deepEqual(await p.evaluate(() => [hangTime.state.phase, hangTime.state.balls[0].state]), ['run', 'can']); return [p, hand];
+  };
+  for (const [how, f] of Object.entries(ways)) {
+    const [p, hand] = await into(); await f(p, hand);
+    assert.equal((await keptIn(p)).got[3], 7, how); assert.equal((await keptIn(p)).won[3], 1, how);
+    assert.equal(await p.evaluate(() => { const s = hangTime.state; return [s.phase, s.mode === 'day' ? 'day' : s.id, !document.getElementById('result').hidden, !document.getElementById('sheet').hidden].join(); }), card[how] ?? 'won,3,true,false', how);
+    if (how !== 'Undo' && how !== 'a link' && how !== 'the day’s link') assert.deepEqual(await p.evaluate(() => [hangTime.state.up.map(t => t.k).join(), hangTime.state.held, hangTime.state.sel]), ['wrench', false, null], how);
+    await p.context().close();
+  }
+  const [p] = await into('openDay'); await breath(p); await p.tap('#drop'); assert.equal(await p.isVisible('#result'), true); assert.deepEqual(await p.evaluate(k => Object.values(JSON.parse(localStorage.getItem(k)).day).map(d => [d.done, d.drops, d.got]), KEY), [[true, 1, 7]], 'the day’s board');
   await p.context().close();
 }
 
@@ -565,7 +592,7 @@ await page.tap('#drip');
   const drop = (bag, fixed, list) => p.evaluate(([bag, fixed, l]) => { hangTime.openBoard(67); Object.assign(hangTime.state.board, { bag, fixed, washers: [] }); hangTime.hang(l); hangTime.press(); }, [bag, fixed, list]), said = () => p.locator('#say').innerText();
   const tin = await p.evaluate(() => { hangTime.openBoard(67); return hangTime.state.board.drop; }), tape = { k: 'tape', c: Math.floor(tin), row: 6, r: 0, f: 0 };
   await drop(['tape'], [], [tape]); await p.evaluate(() => step(470)); assert.equal(await said(), ''); await p.evaluate(() => step(20)); assert.equal(await said(), 'Going nowhere. Tap Stop when you’ve seen enough.');
-  await p.evaluate(() => hangTime.press()); assert.equal(await said(), '', 'stopped: that’s not what to do any more');
+  await p.evaluate(() => hangTime.press()); assert.equal(await said(), 'Stopped. The chalk line is how far it got.', 'and not what to do any more');
   await drop(['tape'], [], [tape]); const n = await p.evaluate(() => run()); assert.ok(n > 720 && n < 780, `${n} frames`); assert.notEqual(await said(), 'Going nowhere. Tap Stop when you’ve seen enough.'); assert.equal(await p.evaluate(() => hangTime.state.chalk.end), 'stuck');
   const saw = { k: 'saw', c: Math.floor(tin) - 2, row: 9, r: 0, f: 0 }, plate = { k: 'plate', c: Math.floor(tin) + 2, row: 8, r: 0, f: 0 };
   await drop(['saw'], [saw], []); await p.evaluate(() => run()); assert.equal(await said(), 'It’s sitting on the taped handsaw.');
@@ -754,6 +781,12 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
   await breath(p); await p.tap('#drop'); await ends(); await hand.tap(...stop); assert.equal(await now(), '2,hang,0,1', 'Stop, just as it lands');
   await hold(false); await breath(p); await p.tap('#drop'); assert.equal(await now(), '2,run,0,2'); await p.evaluate(() => hangTime.press());
   await win(p); await p.keyboard.press('Enter'); await p.waitForTimeout(50); await p.keyboard.press('Space'); assert.equal(await now(), '3,run,0,1', 'and keys count straight away');
+  // But Space, which is Stop until the card comes and then its button: not at once, and not while it's held down from before.
+  const toCard = () => p.evaluate(() => { hangTime.openBoard(3); hangTime.hang(hangTime.state.board.sol); document.getElementById('wall').focus(); });
+  await toCard(); await p.keyboard.press('Space'); assert.equal(await ends(), 'won'); await p.keyboard.press('Space'); await p.waitForTimeout(50); assert.match(await now(), /^3,won,/, 'Space at once'); assert.equal(await p.isVisible('#result'), true);
+  await hold(false); await breath(p); await p.keyboard.press('Space'); await p.waitForTimeout(50); assert.match(await now(), /^4,hang,/, 'and a moment later');
+  await toCard(); await p.keyboard.down('Space'); assert.equal(await ends(), 'won'); await hold(false); await breath(p); for (let i = 0; i < 3; i++) await p.keyboard.down('Space'); await p.keyboard.up('Space'); await p.waitForTimeout(50); assert.match(await now(), /^3,won,/, 'held through the landing');
+  await p.keyboard.press('Space'); await p.waitForTimeout(50); assert.match(await now(), /^4,hang,/, 'and pressed again');
   await p.context().close();
 }
 
