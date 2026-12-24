@@ -227,6 +227,24 @@ async function win(p, n) { // board n with its own answer, or whatever's open
   const css = await readFile(join(root, 'css/app.css'), 'utf8'); for (const [, before, value] of css.matchAll(/([^;{]*;)?\s*height: ([^;]*dvh[^;]*);/g)) assert.equal(before?.trim(), `height: ${value.replaceAll('dvh', 'vh')};`, 'a height in dvh has the same in vh before it');
 }
 
+// The sound starts from a key as well as from a finger, comes back after a phone call has taken it, and sleeps while the page
+// is out of sight. The call is made up here: 'interrupted' is Safari's word for it.
+{
+  const p = await visit({ at: 2, got: { 1: 7 }, met: { wrench: 1 } }, { before: () => {
+    window.asked = []; const AC = window.AudioContext;
+    window.AudioContext = class extends AC { constructor() { super(); asked.push('made'); } get state() { return window.call ? 'interrupted' : super.state; } resume() { asked.push('resume'); window.call = false; return super.resume(); } suspend() { asked.push('suspend'); return super.suspend(); } };
+  } });
+  const asked = async f => { await p.evaluate(() => { window.asked.length = 0; }); await f(); return p.evaluate(() => window.asked.join()); }, hide = yes => p.evaluate(yes => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => yes }); document.dispatchEvent(new Event('visibilitychange')); }, yes);
+  await p.focus('#drawer button'); assert.match(await asked(() => p.keyboard.press('Enter')), /^made/);
+  await p.waitForTimeout(300); assert.equal(await asked(() => p.keyboard.press('ArrowRight')), '', 'it’s running');
+  await p.evaluate(() => { window.call = true; }); assert.equal(await asked(() => p.tap('#drop')), 'resume'); await breath(p); await p.tap('#drop');
+  assert.equal(await asked(() => hide(true)), 'suspend'); assert.equal(await asked(() => hide(false)), 'resume');
+  await p.context().close();
+  const q = await visit(null, { before: () => { window.made = 0; const AC = window.AudioContext; window.AudioContext = class extends AC { constructor() { super(); window.made++; } }; } });
+  await q.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); assert.equal(await q.evaluate(() => window.made), 0, 'not before the first tap');
+  await q.context().close();
+}
+
 // Two copies open at once, the installed one and a tab: a tap in the one that's behind takes nothing away.
 {
   const a = await visit(); await win(a, 1);

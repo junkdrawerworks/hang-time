@@ -388,10 +388,10 @@ function find(x, y, slack) {
 }
 // A new first finger, or the mouse again, with something still in the hand: the end of that drag never came.
 let byMouse = false;
+for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => snd.wake(), true); // browsers let some of these start the sound, and not the same ones
 addEventListener('pointerdown', e => { byMouse = e.pointerType === 'mouse'; if (e.isPrimary) { callOff(); justDragged = false; } }, true);
 cv.addEventListener('pointerdown', e => {
   if (e.button || drag) return;
-  snd.wake();
   if (telling) hush();
   const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
   if (phase === 'won') { if (performance.now() - last.end < 350) return; again(); sayAgain(); } // that was meant for the ball, or a tool
@@ -425,7 +425,6 @@ function hold(e) { try { cv.setPointerCapture(e.pointerId); } catch { /* already
 $('drawer').addEventListener('pointerdown', e => {
   const b = e.target.closest('button');
   if (!b || e.button || drag) return;
-  snd.wake();
   drag = { tray: b, id: e.pointerId, sx: e.clientX, sy: e.clientY, touch: e.pointerType !== 'mouse' };
 });
 $('drawer').addEventListener('click', e => { // a tap, or Enter
@@ -509,23 +508,23 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => {
 for (const type of ['pointerup', 'click']) addEventListener(type, e => { if (byMouse && (e.detail || type === 'pointerup') && document.activeElement?.matches('#app button, #wall')) document.activeElement.blur(); });
 
 $('say').addEventListener('click', hush); // read it already
-$('onward').addEventListener('click', e => { if (soon(e, 'board')) return; snd.wake(); mark('board'); if (+id === BOARDS.length) open(); else openBoard(+id + 1); });
+$('onward').addEventListener('click', e => { if (soon(e, 'board')) return; mark('board'); if (+id === BOARDS.length) open(); else openBoard(+id + 1); });
 $('grip').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || !sel) return;
-  snd.wake(); halt();
+  halt();
   ({ back: () => swing(sel, -1), on: () => swing(sel, 1), flip: () => flip(sel), down: () => takeDown(sel) })[b.dataset.do]();
 });
 // With a tool in one hand, the other can't press anything. (A key can, and on some phones a second finger.)
 $('app').addEventListener('click', e => { if (drag) { e.stopPropagation(); e.preventDefault(); } }, true);
 addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); snd.wake(); undo(!e.shiftKey); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); undo(!e.shiftKey); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (!$('sheet').hidden) { if (e.key === 'Escape') shut(); return; }
   const onButton = e.target.closest?.('button, input:not(#beat), a'); // Space means nothing to a slider
   const k = e.key.toLowerCase(), go = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
   if (drag) { if (k === 'escape') callOff(); if (k.length === 1 || go) e.preventDefault(); return; }
-  if (k === ' ' && !onButton) { e.preventDefault(); if (e.repeat && mode !== 'free') return; snd.wake(); press(); return; }
+  if (k === ' ' && !onButton) { e.preventDefault(); if (e.repeat && mode !== 'free') return; press(); return; }
   if (k === 'h') return $('hint').click();
   if (k === 'm') return $('sound').click();
   if (k === 'escape') { if (sel) { sel = null; dress(); } else halt(); return; }
@@ -579,7 +578,7 @@ function press() {
   say('');
   dress();
 }
-$('drop').addEventListener('click', e => { if (soon(e, 'board') || soon(e, 'end') || (phase === 'run' && soon(e, 'drop', 300))) return; snd.wake(); press(); });
+$('drop').addEventListener('click', e => { if (soon(e, 'board') || soon(e, 'end') || (phase === 'run' && soon(e, 'drop', 300))) return; press(); });
 
 function halt() { // stop the run where it is, and leave its chalk line
   if (telling) hush();
@@ -643,7 +642,7 @@ function won(b) {
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : last ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
   if (late && !missing) btn('Today’s board', 'plain', openDay);
   else if (mode === 'day' && !missing) btn(save.last || furthest() ? `Back to board ${lastBoard()}` : 'Board 1', 'plain', () => openBoard(lastBoard()));
-  else btn(missing ? 'Try for more' : 'Again', 'plain', () => { snd.wake(); again(); sayAgain(); });
+  else btn(missing ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
   box.hidden = false;
   main.focus({ preventScroll: true });
 }
@@ -669,13 +668,13 @@ function shareDay(e) {
   send(`Hang Time, ${dayName(id)}: ${how}${lines ? `, with ${plural(lines, 'outline')}` : ''}`, SITE + '#day', e.currentTarget);
 }
 
-$('undo').addEventListener('click', () => { snd.wake(); undo(); });
+$('undo').addEventListener('click', () => { undo(); });
 $('hint').addEventListener('click', () => {
   if (mode === 'free' || phase === 'won') return;
   halt(); sel = null;
   const n = save.lines[id] ?? 0;
   if (n >= board.sol.length) say('Every tool has its outline now.');
-  else { save.lines[id] = n + 1; say(`Painted an outline for ${THE[board.sol[n].k]}.`); snd.wake(); keep(); }
+  else { save.lines[id] = n + 1; say(`Painted an outline for ${THE[board.sol[n].k]}.`); keep(); }
   dress(); $('say').hidden = false;
 });
 const showSound = () => $('sound').setAttribute('aria-pressed', save.sound);
@@ -683,7 +682,7 @@ $('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSo
 
 // ---- Free hang ---------------------------------------------------------------------------------------------------
 
-$('drip').addEventListener('click', () => { snd.wake(); touched(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
+$('drip').addEventListener('click', () => { touched(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
 function showBeat() { const s = (+$('beat').value).toFixed(1); $('secs').textContent = s + ' s'; $('beat').setAttribute('aria-valuetext', s + ' seconds'); }
 $('beat').addEventListener('input', showBeat);
 $('beat').addEventListener('change', () => { remember(); dress(); });
@@ -872,7 +871,7 @@ function fit() {
 new ResizeObserver(fit).observe($('stage'));
 addEventListener('resize', fit);
 for (const turned of [wideLayout, matchMedia('(orientation: portrait)')]) turned.addEventListener('change', callOff);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.quiet(); then = 0; } else lookedAt(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { snd.sleep(); then = 0; } else { snd.wake(false); lookedAt(); } });
 addEventListener('pageshow', lookedAt); addEventListener('focus', lookedAt);
 function lookedAt() { catchUp(); newDay(); }
 addEventListener('storage', e => { if (e.key === KEY) catchUp(); });

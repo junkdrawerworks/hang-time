@@ -1,5 +1,6 @@
 // Every noise in the shop, made on the spot: no sound files.
 let ac = null, out = null, on = true, hiss = null, roll = null, last = new Map();
+let asleep = false, asked = 0; // put to sleep with the page, and when a browser that's holding the sound back was last asked for it
 
 const noise = () => {
   const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0);
@@ -7,9 +8,11 @@ const noise = () => {
   const s = ac.createBufferSource(); s.buffer = b; s.loop = true; s.start();
   return s;
 };
-// Browsers only allow sound after a tap, so this is called from one.
-export function wake() {
-  if (!on) return;
+// Browsers only allow sound after a tap or a key, so this is called from every one of them: a phone call or Siri can take it
+// away at any time. (Safari has a state of its own for that, 'interrupted'.) With make false it's only asked for again if it
+// has been there before.
+export function wake(make = true) {
+  if (!on || !(ac || make)) return;
   if (!ac) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -19,8 +22,11 @@ export function wake() {
     const bed = (freq, q) => { const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; noise().connect(f).connect(g).connect(out); return { f, g }; };
     hiss = bed(2300, 0.5); roll = bed(500, 1.6);
   }
-  if (ac.state === 'suspended') ac.resume().catch(() => {});
+  if (asleep || ac.state !== 'running') { asleep = false; asked = performance.now(); ac.resume().catch(() => {}); }
 }
+export function sleep() { quiet(); if (ac && !asleep) { asleep = true; ac.suspend().catch(() => {}); } }
+// What's struck while there's no sound would all be heard at once when it comes back. Straight after asking it's on its way.
+const live = () => on && ac && !asleep && (ac.state === 'running' || performance.now() - asked < 500);
 export const setSound = v => { on = v; if (!v) quiet(); };
 export function quiet() { if (ac) for (const b of [hiss, roll]) b.g.gain.setTargetAtTime(0, ac.currentTime, 0.04); }
 
@@ -58,23 +64,23 @@ const HIT = {
   can: v => { bar(700, v * 0.2, 0.3); tick(v * 0.3, 2200, 0.02); },
 };
 export function hit(surface, speed, tool) {
-  if (!on || !ac || speed < 1.2) return;
+  if (!live() || speed < 1.2) return;
   const now = ac.currentTime;
   if (now - (last.get(surface) ?? -1) < 0.045) return;
   last.set(surface, now);
   HIT[surface]?.(Math.min(1, 0.18 + speed / 17), tool);
 }
-export function washer(n) { if (on && ac) { bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); } }
+export function washer(n) { if (live()) { bar([1318.5, 1568, 2093][n] ?? 2093, 0.16, 0.7); } }
 export function landed(all) { // into the can, rattling round
-  if (!on || !ac) return;
+  if (!live()) return;
   [0, 0.09, 0.16, 0.215, 0.255, 0.285].forEach((at, i) => bar(620 + (i % 2) * 130, 0.3 * 0.72 ** i, 0.3, at));
   (all ? [523.25, 659.26, 783.99, 1046.5] : [523.25, 783.99]).forEach((f, i) => bar(f, 0.17, 0.9, 0.42 + i * 0.1));
 }
-export const thunk = () => { if (on && ac) { tone(190, 0.25, 0.07, { to: 130 }); tick(0.25, 1500, 0.02); } };
-export const nope = () => { if (on && ac) tone(140, 0.2, 0.12, { type: 'triangle', to: 100 }); };
+export const thunk = () => { if (live()) { tone(190, 0.25, 0.07, { to: 130 }); tick(0.25, 1500, 0.02); } };
+export const nope = () => { if (live()) tone(140, 0.2, 0.12, { type: 'triangle', to: 100 }); };
 // The steady noises: a ball rolling, a saw's teeth, a heat gun running.
 export function bed(rolling, surface, blowing) {
-  if (!on || !ac) return;
+  if (!live()) return;
   const t = ac.currentTime, rough = surface === 'teeth';
   roll.f.frequency.setTargetAtTime((rough ? 1500 : surface === 'pipe' ? 330 : surface === 'pine' || surface === 'wood' ? 240 : 900) + rolling * 60, t, 0.02);
   roll.g.gain.setTargetAtTime(rolling ? Math.min(0.32, rolling * (rough ? 0.055 : 0.018)) : 0, t, 0.02);
