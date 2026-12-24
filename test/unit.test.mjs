@@ -92,12 +92,12 @@ test('two copies open at once: nothing that was won goes, and what’s hanging i
   assert.deepEqual([s.drops, s.won, s.lines, s.met], [{ 1: 1, 2: 9, 5: 3 }, { 2: 4, 5: 3 }, { 1: 1, 2: 2 }, { wrench: 1, saw: 1 }]);
   assert.deepEqual([s.at, s.sound], [3, false], 'where this page is, and its sound, are its own');
   // Walls: the stored one, unless this page has changed that one since it last wrote.
-  const walls = { up: { 5: 'theirs', 6: 'theirs' }, free: 'theirs' }, own = { up: { 5: 'ours', 6: 'ours', 7: 'ours' }, free: 'ours' };
+  const walls = { up: { 5: 'theirs', 6: 'theirs' }, free: 'theirs', guest: 'theirs' }, own = { up: { 5: 'ours', 6: 'ours', 7: 'ours' }, free: 'ours', guest: 'ours' };
   let w = into(page(own), walls, new Map([['5', true], ['6', false]]));
-  assert.deepEqual([w.up, w.free], [{ 5: 'ours', 6: 'theirs', 7: 'ours' }, 'theirs']);
+  assert.deepEqual([w.up, w.free, w.guest], [{ 5: 'ours', 6: 'theirs', 7: 'ours' }, 'theirs', 'theirs']);
   w = into(page(own), walls, new Map([['free', true]]));
-  assert.deepEqual([w.up, w.free], [{ 5: 'theirs', 6: 'theirs', 7: 'ours' }, 'ours']);
-  assert.equal(into(page(own), { free: '' }).free, 'ours');
+  assert.deepEqual([w.up, w.free, w.guest], [{ 5: 'theirs', 6: 'theirs', 7: 'ours' }, 'ours', 'theirs']);
+  w = into(page(own), { free: '', guest: '' }); assert.deepEqual([w.free, w.guest], ['ours', 'ours']);
   // Days: done in either, in the fewest drops.
   const day = (a, b) => into(page({ day: { x: a } }), { day: { x: b } }).day.x;
   assert.deepEqual(day({ done: true, drops: 4, got: 7 }, { done: true, drops: 2, got: 1 }), { done: true, drops: 2, got: 7 });
@@ -128,8 +128,8 @@ test('a damaged save opens with whatever in it is still good', () => {
   for (const [k, bad, now] of [
     ['up', { 13: 'w46n0', 14: 5, 15: null, 16: ['w46n0'] }, good.up], ['got', { 1: 7, 12: 3, 13: null, 14: 'x' }, good.got], ['lines', { 1: null, 13: {} }, { 1: 1 }],
     ['day', { ...good.day, '2026-12-25': null, '2026-12-26': 7, '2026-12-27': { done: true, drops: null, got: 'x' } }, { ...good.day, '2026-12-27': { done: true } }],
-    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'],
-    ['free', 7, ''], ['free', null, ''], ['sound', 'yes', true], ['sound', false, false], ['set', null, SET], ['set', 'x', SET],
+    ['at', 13.5, 14], ['at', 13.4, 13], ['at', '13', 13], ['at', -3, 1], ['at', null, 1], ['at', 'abc', 1], ['at', 'day', 'day'], ['at', 'free', 'free'], ['at', 'guest', 'guest'],
+    ['free', 7, ''], ['free', null, ''], ['guest', 7, ''], ['guest', undefined, ''], ['sound', 'yes', true], ['sound', false, false], ['set', null, SET], ['set', 'x', SET],
   ]) assert.deepEqual(read(JSON.stringify({ ...good, [k]: bad }))[k], now, `${k}: ${JSON.stringify(bad)}`);
   for (const half of [JSON.stringify(good).slice(0, 90), 'null', '[]', '7', '"x"', '{']) { assert.ok(damaged(half)); assert.deepEqual(read(half), read(null)); }
   for (const none of [null, '', '{}', JSON.stringify(good)]) assert.ok(!damaged(none));

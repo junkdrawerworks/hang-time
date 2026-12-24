@@ -48,7 +48,7 @@ keep(); // an older save goes back the way it was read
 
 // ---- What's going on -------------------------------------------------------------------------------------------
 let mode = 'board';       // 'board', 'day' or 'free'
-let id = '1';             // which board, or which day, for the save
+let id = '1';             // which board, which day, or whose wall in Free hang ('free' is their own, 'guest' came by link)
 let board = null;
 let up = [];              // the person's tools on the wall
 let sel = null;           // the one that's selected
@@ -70,6 +70,16 @@ const furthest = () => Math.max(0, ...Object.keys(save.got).filter(k => /^\d+$/.
 const isOpen = n => n <= furthest() + 3 || CHAPTERS.some(c => c.from === n);
 
 function say(text) { $('say').textContent = text; }
+// The same where the strip has buttons in it (Free hang, or a tool selected): the words take their place for as long as
+// they take to read, or until the next thing that's done.
+let telling = 0;
+function tell(text) { say(text); clearTimeout(telling); telling = setTimeout(hush, Math.max(2000, text.length * 55)); strip(); }
+function hush() { clearTimeout(telling); telling = 0; strip(); }
+function strip() {
+  $('grip').hidden = !sel || !!telling;
+  $('loose').hidden = !!sel || !!telling || mode !== 'free';
+  $('say').hidden = !telling && (!!sel || mode === 'free');
+}
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function openBoard(n) {
@@ -84,14 +94,32 @@ function openDay() {
   $('where').textContent = dayName(id);
   greet();
 }
-function openFree(code) {
-  mode = 'free'; id = 'free'; save.at = 'free';
+function openFree(whose = 'free', sent = '') { // their own wall, or the one that came by link: `sent` when it has just come
+  mode = 'free'; id = save.at = whose;
   board = { drop: 5.5, can: { x: 10, y: BENCH }, fixed: [], bag: [], sol: [], washers: [] };
   reset();
-  putUp([code, save.free].find(c => c && unpack(c)) ?? FIRST_WALL);
-  $('where').textContent = 'Free hang';
-  dress();
+  putUp([sent, save[whose]].find(c => c && unpack(c)) ?? FIRST_WALL);
+  if (sent) { save[whose] = was; mine.set(whose, true); }
+  keep();
+  $('where').textContent = whose === 'guest' ? 'Sent wall' : 'Free hang';
   say('');
+  dress();
+  if (whose === 'guest') tell('Somebody sent you this wall.' + (save.free ? ' Yours is still in Free hang.' : ''));
+}
+// A wall in a link. It never touches their own: it has a place of its own in the save, and stays there until the next one.
+function fromLink() {
+  const link = /^#w=(.*)/.exec(location.hash);
+  if (!link) return false;
+  let code = '';
+  try { code = decodeURIComponent(link[1].replace(/%.?$/, '')); } catch { /* not one of ours */ }
+  if (!$('sheet').hidden) hide();
+  const b = unpack(code);
+  if (b && fitting(b.sol, { ...b, fixed: [] }, true).length) {
+    openFree('guest', code);
+    if (code.split('|').length < 6) tell('That link was cut short, so some of this wall may be missing.');
+  } else { openFree(); tell('That link was cut short, so here’s your own wall.'); }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* no history in here */ }
+  return true;
 }
 // Seven wrenches that ring in time: a ball every 1.6 seconds plays a round.
 const FIRST_WALL = '3.5|9,16.2|||w35d00,w65404,w38n0,w08502,w2c003,w9df00,w7ec0|'; // found by tools/tune.mjs
@@ -105,14 +133,17 @@ function start(b) {
 // The wall as a short string: only the tools on a board, and where the tin and the can are too in Free hang.
 const wall = () => mode === 'free' ? pack({ drop: board.drop, can: board.can, sol: up }) : up.map(packTool).join();
 function putUp(code) { // hang what one of those says, as far as it fits
-  const free = mode === 'free', bag = [...board.bag], b = free ? unpack(code) : { sol: code.split(',').map(unpackTool) };
-  if (free) { board.drop = b.drop; board.can = b.can ?? board.can; }
-  up = [];
-  for (const t of b.sol) if (t && (free || bag.includes(t.k)) && !misfit(t, others(t), board.can)) { up.push(t); if (!free) bag.splice(bag.indexOf(t.k), 1); }
+  if (mode === 'free') { const b = unpack(code); board.drop = b.drop; board.can = b.can ?? board.can; up = fitting(b.sol, board, true); }
+  else up = fitting(code.split(',').map(unpackTool), board);
   was = wall();
 }
+function fitting(list, b, any) { // the ones that are in the drawer (any number of each in Free hang) and that there's room for
+  const on = [], bag = [...b.bag];
+  for (const t of list) if (t && (any ? NAME[t.k] : bag.includes(t.k)) && !misfit(t, [...b.fixed, ...on], b.can)) { on.push(t); if (!any) bag.splice(bag.indexOf(t.k), 1); }
+  return on;
+}
 function reset() {
-  sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
+  hush(); sel = null; drag = null; phase = 'hang'; world = null; ball = null; chalk = null; trail = []; jig.clear(); flying = []; canJig = canV = 0;
   dripping = false; $('drip').setAttribute('aria-pressed', 'false');
   $('result').hidden = true;
   snd.quiet();
@@ -121,7 +152,7 @@ function remember() {
   const now = wall();
   if (now === was) return;
   was = now;
-  if (mode === 'free') save.free = now; else save.up[id] = now;
+  if (mode === 'free') save[id] = now; else save.up[id] = now;
   mine.set(id, true);
   keep();
 }
@@ -130,7 +161,7 @@ function catchUp() {
   const now = stored();
   if (!now || now === seen || damaged(now)) return;
   fold(save, now, mine); seen = now;
-  const kept = mode === 'free' ? save.free || was : save.up[id] ?? was;
+  const kept = mode === 'free' ? save[id] || was : save.up[id] ?? was;
   if (kept !== was && phase === 'hang' && !drag) { sel = null; putUp(kept); if (mode === 'free' && world) refit(); }
   dress();
   if (!$('sheet').hidden) { const y = $('sheet').scrollTop; fill(); $('sheet').scrollTop = y; $('page').querySelector('.close').focus({ preventScroll: true }); }
@@ -182,7 +213,7 @@ function dress() { // everything outside the canvas
   const running = phase === 'run' && mode !== 'free';
   $('drop').textContent = running ? 'Stop' : 'Drop';
   $('drop').classList.toggle('stop', running);
-  $('grip').hidden = !sel; $('loose').hidden = !!sel || mode !== 'free'; $('say').hidden = !!sel || mode === 'free';
+  strip();
   if (sel) {
     const spec = TOOLS[sel.k];
     for (const b of $('grip').children) {
@@ -225,7 +256,7 @@ function swing(t, by) { // to the next angle that fits, that way round
 function flip(t) {
   t.f = t.f ? 0 : 1;
   const no = fits(t);
-  if (no) { t.f = t.f ? 0 : 1; snd.nope(); $('grip').hidden = true; $('say').hidden = false; say(WONT[no]); setTimeout(dress, 1300); return; }
+  if (no) { t.f = t.f ? 0 : 1; snd.nope(); tell(WONT[no]); return; }
   snd.thunk(); moved(t);
 }
 function takeDown(t) { up = up.filter(x => x !== t); if (sel === t) sel = null; snd.thunk(); moved(); }
@@ -251,7 +282,7 @@ function take(k, s) { // a tool out of the drawer, in the hand
 function hangSomewhere(k, s) { // tapped, or picked with the keyboard: hang it near the middle
   if (mode !== 'free' && left(k) < 1) { sel = up.find(t => t.k === k) ?? null; dress(); return; }
   const t = take(k, s), n = settle(t, 5, 6.5, 12);
-  if (!n) { say('There’s no room for it.'); return; }
+  if (!n) { snd.nope(); tell('There’s no room for it.'); return; }
   halt();
   up.push(n); sel = n; snd.thunk(); moved(n);
 }
@@ -276,6 +307,7 @@ function find(x, y, slack) {
 cv.addEventListener('pointerdown', e => {
   if (e.button || drag) return;
   snd.wake();
+  if (telling) hush();
   const [x, y] = spot(e), touch = e.pointerType !== 'mouse';
   if (phase === 'won') { again(); sayAgain(); }
   if (sel) {
@@ -364,7 +396,7 @@ function letGo(e, cancelled) {
     if (cancelled && !d.fresh) Object.assign(t, d.from);
     else if (cancelled || d.out) { if (d.fresh) dress(); else takeDown(t); return; }
     else if (d.to) { t.c = d.to.c; t.row = d.to.row; if (d.fresh) up.push(t); sel = t; snd.thunk(); }
-    else { snd.nope(); const why = WONT[d.no]; if (!d.fresh) Object.assign(t, d.from); sel = null; moved(); if (why) say(why); return; }
+    else { snd.nope(); const why = WONT[d.no]; if (!d.fresh) Object.assign(t, d.from); sel = null; moved(); if (why) tell(why); return; }
     moved(t);
     return;
   }
@@ -373,6 +405,7 @@ function letGo(e, cancelled) {
 addEventListener('pointerup', e => letGo(e, false));
 addEventListener('pointercancel', e => letGo(e, true));
 
+$('say').addEventListener('click', hush); // read it already
 $('grip').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || !sel) return;
@@ -433,6 +466,7 @@ function press() {
 $('drop').addEventListener('click', () => { snd.wake(); press(); });
 
 function halt() { // stop the run where it is, and leave its chalk line
+  if (telling) hush();
   if (mode === 'free' || phase !== 'run') return;
   phase = 'hang'; chalk = trail; world = null; ball = null; snd.quiet(); dress();
 }
@@ -508,7 +542,7 @@ $('sound').addEventListener('click', () => { save.sound = !save.sound; snd.setSo
 
 $('drip').addEventListener('click', () => { snd.wake(); dripping = !dripping; $('drip').setAttribute('aria-pressed', dripping); if (dripping) { if (!world) world = newWorld(); nextDrip = world.t; } poke(); });
 $('clear').addEventListener('click', () => { if (up.length) { up = []; moved(); } });
-$('share').addEventListener('click', e => send('A wall I hung in Hang Time:', SITE + '#w=' + encodeURIComponent(pack({ drop: board.drop, can: board.can, sol: up })), e.currentTarget));
+$('share').addEventListener('click', e => send(id === 'guest' ? 'A wall in Hang Time:' : 'A wall I hung in Hang Time:', SITE + '#w=' + encodeURIComponent(pack({ drop: board.drop, can: board.can, sol: up })), e.currentTarget));
 
 // ---- Every frame -------------------------------------------------------------------------------------------------
 
@@ -607,6 +641,7 @@ function fill() {
   const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', () => { f(); shut(); }); modes.append(b); };
   card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done in ${plural(d.drops, 'drop')}${run > 1 ? `, ${run} days running` : ''}.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);
   card('Free hang', 'Every tool, as many as you like. The wrenches are tuned, so hang a few and keep dropping.', () => openFree());
+  if (unpack(save.guest)?.sol.length) card('The wall you were sent', 'It came in a link. Change what you like: yours is still in Free hang.', () => openFree('guest'));
   page.append(top, modes);
   for (const c of CHAPTERS) {
     const s = el('section', 'wall'), h = el('h2'), p = el('p'), g = el('div', 'tags');
@@ -657,9 +692,10 @@ addEventListener('storage', e => { if (e.key === KEY) catchUp(); });
 
 guard = guardEdges({ surfaces: [cv, $('drawer')] });
 snd.setSound(save.sound); showSound();
-const link = /^#w=(.+)/.exec(location.hash);
-if (link) { let code = ''; try { code = decodeURIComponent(link[1]); } catch { /* a broken link: their own wall */ } openFree(code); try { history.replaceState(history.state, '', location.pathname + location.search); } catch { /* */ } }
-else if (save.at === 'free') openFree();
+addEventListener('hashchange', fromLink); // the game may be open already when the link is tapped
+if (fromLink()) { /* that's what they came for */ }
+else if (save.at === 'guest' && save.guest) openFree('guest');
+else if (save.at === 'free' || save.at === 'guest') openFree();
 else if (save.at === 'day') openDay();
 else openBoard(+save.at || 1);
 document.fonts?.ready.then(() => { painter.refresh(); shelfOf = ''; dress(); });

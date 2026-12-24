@@ -245,11 +245,54 @@ for (const kind of ['wrench', 'saw', 'funnel', 'elbow', 'tape', 'magnet', 'gun',
   await swipe(await middle(`#drawer [data-k="${kind}"]`), await at(5.5, 9));
   assert.deepEqual((await state()).up.map(t => t.k), [kind], `${kind} out of the drawer`);
 }
-await page.evaluate(() => { hangTime.state.sel = null; hangTime.openFree('3.5|9,16.2|||w35d00,w65404|'); });
+await page.evaluate(() => { hangTime.openFree(); hangTime.hang(hangTime.state.up.slice(0, 2)); });
 await page.evaluate(() => { document.getElementById('beat').value = 0.4; });
 await page.tap('#drip'); await page.waitForTimeout(1500);
 assert.ok(await page.evaluate(() => hangTime.state.balls.length) >= 2, 'several balls at once');
 await page.tap('#drip');
+
+// Somebody's wall, from a link, has a place of its own: their own wall is never touched, and a reload comes back to the
+// one that was sent.
+const wallLink = code => '#w=' + encodeURIComponent(code);
+const follow = (p, hash) => p.evaluate(h => new Promise(done => { addEventListener('hashchange', () => done(), { once: true }); location.hash = h; }), hash); // tapped, with the game open
+const inFree = p => p.evaluate(() => { const s = hangTime.state, shows = id => !document.getElementById(id).hidden; return { id: s.id, up: s.up.map(t => t.k).join(), words: shows('say') ? document.getElementById('say').textContent : '', buttons: shows('loose') }; });
+{
+  const p = await visit();
+  await p.evaluate(() => { hangTime.openFree(); hangTime.hang(hangTime.state.up.slice(0, 5)); });
+  const own = (await keptIn(p)).free;
+  await p.goto('about:blank'); await p.goto(base + wallLink('5.5|2,16.2|||t4720,m8300|')); await p.waitForFunction(() => window.hangTime);
+  assert.deepEqual(await inFree(p), { id: 'guest', up: 'tape,magnet', words: 'Somebody sent you this wall. Yours is still in Free hang.', buttons: false });
+  await p.waitForFunction(() => document.getElementById('say').hidden, null, { timeout: 5000 });
+  assert.equal((await inFree(p)).buttons, true, 'and then the buttons are back');
+  await p.reload(); await p.waitForFunction(() => window.hangTime);
+  assert.deepEqual([(await inFree(p)).id, (await inFree(p)).up], ['guest', 'tape,magnet'], 'a reload loses nothing');
+  await p.evaluate(() => hangTime.hang(hangTime.state.up.slice(1)));
+  await p.tap('#menu'); assert.deepEqual(await p.locator('.card b').allInnerTexts(), ['Today’s board', 'Free hang', 'The wall you were sent']);
+  await p.tap('.card >> text=Free hang'); assert.deepEqual([(await inFree(p)).id, (await inFree(p)).up.split(',').length], ['free', 5]);
+  await p.reload(); await p.waitForFunction(() => window.hangTime);
+  const now = await keptIn(p); assert.deepEqual([now.free, now.guest, now.at], [own, '5.5|2,16.2|||m8300|', 'free'], 'their own wall is as it was');
+  // Tapped with the game open: over a ball on its way down, and over the list, which Back would have closed.
+  await p.evaluate(() => { hangTime.openBoard(2); hangTime.press(); }); assert.equal(await p.evaluate(() => hangTime.state.phase), 'run');
+  await follow(p, wallLink('5.5|2,16.2|||t4720|'));
+  assert.deepEqual([(await inFree(p)).id, (await inFree(p)).up, await p.evaluate(() => [hangTime.state.phase, hangTime.state.balls.length, location.hash].join())], ['guest', 'tape', 'hang,0,']);
+  await p.evaluate(() => hangTime.openBoard(2)); await p.tap('#menu');
+  await follow(p, wallLink('5.5|2,16.2|||m8300|'));
+  assert.deepEqual([await p.isVisible('#sheet'), (await inFree(p)).up, await p.evaluate(() => document.getElementById('app').inert)], [false, 'magnet', false]);
+  await p.tap('#menu'); assert.equal(await p.isVisible('#sheet'), true); await p.goBack(); assert.equal(await p.isVisible('#sheet'), false, 'Back still closes the list');
+  // A link that lost its end opens what's left of it, or their own wall when nothing is. Shelves don't come in links.
+  for (const cut of ['#w=hello', '#w=%E0%A4%A', '#w=', '#w=5.5%7C2%2C16', wallLink('5.5|2,16.2|||||'), wallLink('5.5|2,16.2|||b2503,p2500|')]) {
+    await follow(p, cut); const f = await inFree(p);
+    assert.deepEqual([f.id, f.up.split(',').length, f.words], ['free', 5, 'That link was cut short, so here’s your own wall.'], cut);
+  }
+  assert.equal((await keptIn(p)).guest, '5.5|2,16.2|||m8300|');
+  await follow(p, wallLink('5.5|2,16.2|||t4720,m8300|').slice(0, -1)); // in the middle of the last |
+  assert.deepEqual([(await inFree(p)).up, (await inFree(p)).words], ['tape,magnet', 'That link was cut short, so some of this wall may be missing.']);
+  // Free hang says why something can't be done.
+  await p.evaluate(() => { hangTime.openFree(); document.querySelector('#drawer button').click(); }); await p.waitForTimeout(50);
+  for (let i = 0; i < 40 && (await inFree(p)).words === ''; i++) await p.evaluate(() => document.querySelector('#drawer [data-k="saw"]').click());
+  assert.equal((await inFree(p)).words, 'There’s no room for it.');
+  await p.context().close();
+}
 
 // On a computer Share copies, and however often it's tapped it goes back to its own word.
 {
@@ -281,8 +324,6 @@ await page.evaluate(() => hangTime.hang(hangTime.state.board.sol)); await page.t
 assert.equal((await state()).phase, 'won'); assert.match(await page.locator('#result').innerText(), /Share/);
 await page.goto('about:blank'); await page.goto(base + '#w=' + encodeURIComponent('5.5|2,16.2|||t4720,m8300|')); await page.waitForFunction(() => window.hangTime);
 s = await state(); assert.deepEqual([s.mode, s.up.map(t => t.k)], ['free', ['tape', 'magnet']]);
-await page.goto('about:blank'); await page.goto(base + '#w=%E0%A4%A'); await page.waitForFunction(() => window.hangTime); // a broken one
-assert.equal((await state()).mode, 'free');
 
 // It can be installed.
 assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter(e => e.errorId !== 'in-incognito'), []);

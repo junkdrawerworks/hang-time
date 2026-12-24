@@ -20,7 +20,7 @@
 - **Three brass washers** hang on every board. They're extras.
 - **Stuck?** The dashed button paints an outline where a tool goes, like the ones on a real shop wall. It does one tool at a time.
 - **Eighty boards, and a new one every day** that's the same for everyone, easy on Mondays and hard by Sunday.
-- **Free hang** has every tool and as many as you like. The five wrenches are tuned, so with a ball dropping every second or so, the board plays a tune. Share sends your board as a link.
+- **Free hang** has every tool and as many as you like. The five wrenches are tuned, so with a ball dropping every second or so, the board plays a tune. Share sends your wall as a link. One that somebody sends you has a place of its own beside yours.
 - On a computer: Space drops, the arrow keys move the selected tool, R and E swing it, F flips it and Delete takes it down.
 - No account and no server. Your boards and washers stay in your browser. It works offline and installs to a phone's home screen.
 

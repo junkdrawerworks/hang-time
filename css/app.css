@@ -93,7 +93,7 @@ header { display: flex; align-items: center; gap: 10px; padding: 7px 14px 6px 10
 .close { margin-left: auto; width: 44px; height: 44px; border-radius: 50%; background: var(--teal-deep); color: #fff6dc; display: grid; place-items: center; }
 .close svg { width: 20px; height: 20px; }
 .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 20px; }
-.card { background: #fbf2d9; border-radius: 10px; padding: 13px 15px 14px; text-align: left; box-shadow: 0 4px 10px rgba(6, 34, 31, .4); display: block; width: 100%; }
+.card { background: #fbf2d9; border-radius: 10px; padding: 13px 15px 14px; text-align: left; box-shadow: 0 4px 10px rgba(6, 34, 31, .4); display: flex; flex-direction: column; width: 100%; }
 .card:hover { background: #fffaea; }
 .card b { display: block; font: 400 18px/1.15 var(--display); margin-bottom: 4px; color: #a32a20; }
 .card span { font-size: 15px; color: #3d4a40; }
