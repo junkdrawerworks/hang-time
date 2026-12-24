@@ -91,7 +91,8 @@ function tally({ from, to } = { from: 1, to: BOARDS.length }) { // how many of t
   return { done, washers, of: to - from + 1 };
 }
 const furthest = () => Math.max(0, ...Object.keys(save.got).filter(k => /^\d+$/.test(k)).map(Number));
-const lastBoard = () => Math.min(BOARDS.length, save.last ?? furthest() + 1); // the numbered one to go back to
+// The numbered one to go to from anywhere else: the one they were on last, or the one after it when that's what's next.
+function lastBoard() { const n = Math.min(BOARDS.length, save.last ?? furthest() + 1); return isDone(n) && n < BOARDS.length && !isDone(n + 1) ? n + 1 : n; }
 const isOpen = n => n <= furthest() + 3 || CHAPTERS.some(c => c.from === n);
 
 function say(text) { $('say').textContent = text; if (text) announce(text); }
@@ -785,7 +786,7 @@ function won(b) {
   const main = mode === 'day' ? btn('Share', 'big', shareDay) : chapter ? btn(`${on.from > here.to ? 'On' : 'Back'} to the ${NAME[on.kinds[0]]?.toLowerCase() ?? 'whole shop'}`, 'big', () => { let n = on.from; while (isDone(n)) n++; openBoard(n); }) : everyBoard || everyWasher || +id === BOARDS.length ? btn('All boards', 'big', () => open()) : btn('Next board', 'big', () => openBoard(+id + 1));
   if (newcomer) btn('Board 1', 'plain', () => openBoard(1));
   else if (late && !missing) btn('Today’s board', 'plain', () => openDay());
-  else if (mode === 'day' && !missing) btn(`Back to board ${lastBoard()}`, 'plain', () => openBoard(lastBoard()));
+  else if (mode === 'day' && !missing) btn(`${lastBoard() === save.last ? 'Back' : 'On'} to board ${lastBoard()}`, 'plain', () => openBoard(lastBoard()));
   else btn(missing && !ending ? 'Try for more' : 'Again', 'plain', () => { again(); sayAgain(); });
   box.hidden = false;
   announce(`${box.querySelector('h2').textContent} ${box.querySelector('p').textContent}`);
@@ -976,7 +977,7 @@ function fill() {
   // The bar stays in sight. Once the two cards have gone off the top, they're two small buttons on it.
   const top = el('div', 'top', `<h1>Hang Time</h1><button type="button" class="small" aria-label="Today’s board">Today</button><button type="button" class="small">Free hang</button><button type="button" class="close" aria-label="Back to the wall">${X}</button>`), [day, free] = top.querySelectorAll('.small');
   top.querySelector('.close').addEventListener('click', shut); day.addEventListener('click', go(openDay)); free.addEventListener('click', go(() => openFree()));
-  const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = lastBoard();
+  const modes = el('div', 'modes'), key = today(), d = save.day[key], run = streak(), here = mode === 'board' ? +id : lastBoard();
   const card = (title, text, f) => { const b = el('button', 'card'); b.type = 'button'; const h = el('b'), s = el('span'); h.textContent = title; s.textContent = text; b.append(h, s); b.addEventListener('click', go(f)); modes.append(b); };
   if (mode !== 'board') card(`Board ${here}`, save.last || furthest() ? 'Carry on where you were.' : 'The first one. Start here.', () => openBoard(here));
   card('Today’s board', `${dayName(key, true)}. ` + (d?.done ? `Done${d.drops ? ` in ${plural(d.drops, 'drop')}` : ''}${run > 1 ? `, ${run} days running` : ''}.` : run > 1 ? `${run} days running. Today’s is waiting.` : 'A new one every day, the same for everyone. Easy on Mondays, hard by Sunday.'), openDay);

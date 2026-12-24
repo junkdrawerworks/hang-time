@@ -492,6 +492,12 @@ await page.tap('#drip');
   await p.setViewportSize({ width: 390, height: 844 });
   await p.tap('#result .plain'); assert.deepEqual(await p.evaluate(() => [hangTime.state.mode, hangTime.state.id]), ['board', '33']);
   await p.context().close();
+  // When the last one is done and the next isn't, it's the next one: board 3, the list, the day's board, and on to 4. The list
+  // still puts its line round the board that's open.
+  const r = await visit({ at: 3, last: 3, got: { 1: 7, 2: 7 }, met: { wrench: 1 } }), opens = () => r.evaluate(() => hangTime.state.id); await win(r, 3); await r.tap('#menu'); assert.equal((await r.locator('.tags .here').innerText()).trim(), '3');
+  await r.tap('.card >> text=Today’s board'); await win(r); assert.equal(await r.locator('#result .plain').innerText(), 'On to board 4'); await r.tap('#menu'); assert.deepEqual([(await cards(r))[0], (await r.locator('.tags .here').innerText()).trim()], ['Board 4', '4']); await r.tap('.close');
+  await r.tap('#result .plain'); assert.equal(await opens(), '4'); await r.evaluate(() => hangTime.openDay()); await win(r); assert.equal(await r.locator('#result .plain').innerText(), 'Back to board 4', 'been there, and not done'); await r.tap('#result .plain'); assert.equal(await opens(), '4');
+  await r.evaluate(() => { hangTime.state.save.got[80] = 7; hangTime.openBoard(80); hangTime.openDay(); }); await win(r); assert.equal(await r.locator('#result .plain').innerText(), 'Back to board 80', 'nothing after that'); await r.context().close();
   // A save from before this was kept, left on the day's board: the first one that isn't done, after the furthest.
   const q = await visit({ at: 'day', got: { 1: 7, 2: 7, 5: 3 } }); await q.tap('#menu'); assert.equal((await cards(q))[0], 'Board 6'); await q.tap('.card'); assert.equal(await q.evaluate(() => hangTime.state.id), '6');
   await q.context().close();
