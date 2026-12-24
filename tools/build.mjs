@@ -2,17 +2,17 @@
 // dist/artifact.html is the same with a description for the place it's published. The site itself doesn't need this.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 const read = (f, how = 'utf8') => readFileSync(new URL('../' + f, import.meta.url), how);
-const done = new Map(), order = [];
+const done = new Map(), order = []; // done: module → the names it exports
 function add(name) { // each module becomes a function that returns what it exported
   if (done.has(name)) return;
-  done.set(name, true);
   let src = read('js/' + name + '.js');
   const names = [];
+  done.set(name, names);
   src = src.replace(/^import \* as (\w+) from '\.\/([\w-]+)\.js';$/gm, (_, as, from) => { add(from); return `const ${as} = M[${JSON.stringify(from)}];`; })
-    .replace(/^import (\{[^}]+\}) from '\.\/([\w-]+)\.js';$/gm, (_, what, from) => { add(from); return `const ${what} = M[${JSON.stringify(from)}];`; })
+    .replace(/^import (\{[^}]+\}) from '\.\/([\w-]+)\.js';$/gm, (_, what, from) => { add(from); for (const n of what.match(/\w+/g)) if (!done.get(from).includes(n)) throw new Error(`${name} asks for ${n}, and no export of that name was found in ${from}`); return `const ${what} = M[${JSON.stringify(from)}];`; })
     .replace(/^export (const|function|class|async function) (\w+)/gm, (_, kind, n) => { names.push(n); return `${kind} ${n}`; })
     // `export const A = 1, B = 2;` on one line
-    .replace(/^(const \w+ = [\w./ ]+, )(\w+)( = [\w./ ]+;)/gm, (all, a, n, z) => { names.push(n); return all; });
+    .replace(/^(const \w+ = [^,;(){}]+, )(\w+)( = [^,;(){}]+;)/gm, (all, a, n, z) => { names.push(n); return all; });
   if (/^(import|export) /m.test(src)) throw new Error('missed an import or export in ' + name + ': ' + src.match(/^(import|export) .*/m)[0]);
   order.push(`M[${JSON.stringify(name)}] = (() => {\n${src}\nreturn { ${[...new Set(names)].join(', ')} };\n})();`);
 }

@@ -4,7 +4,7 @@ import { execSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, dirname, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { SET } from '../js/boards.js';
@@ -325,6 +325,17 @@ for (const how of ['cut in half', 'written over']) {
   const p = await visit(); for (const n of [1, 2, 3]) await win(p, n); await p.evaluate(() => hangTime.openDay()); await win(p); const was = await keptIn(p); assert.deepEqual(was.got, { 1: 7, 2: 7, 3: 7 });
   await p.evaluate(([k, how]) => { const s = localStorage.getItem(k), { got, day, won, set, last, ...old } = JSON.parse(s); localStorage.setItem(k, how === 'cut in half' ? s.slice(0, s.length / 2) : JSON.stringify({ ...old, at: 2, got: { 1: 7 }, day: {} })); }, [KEY, how]);
   await p.reload(); await p.waitForFunction(() => window.hangTime); const now = await keptIn(p); assert.deepEqual([now.got, now.won, now.day], [was.got, was.won, was.day], how);
+  await p.context().close();
+}
+
+// The whole game as one HTML file (tools/build.mjs) plays the same and keeps the same: what was won, and a wall that has been
+// changed more than once.
+{
+  execSync(`"${process.execPath}" tools/build.mjs`, { cwd: root });
+  const p = await visit(null, { url: pathToFileURL(join(root, 'dist/hang-time.html')).href }); await win(p, 1); await p.evaluate(() => hangTime.openBoard(2)); await p.tap('#drawer button');
+  const now = () => p.evaluate(() => [hangTime.state.up.map(t => t.r).join(), JSON.stringify(hangTime.state.save.got), Object.keys(localStorage).sort().join()]), hung = await now(); for (let i = 0; i < 2; i++) await p.tap('[data-do="on"]');
+  const was = await now(); assert.notEqual(was[0], hung[0]); assert.deepEqual(was.slice(1), ['{"1":7}', `${KEY},${KEY}.won`]);
+  await p.reload(); await p.waitForFunction(() => window.hangTime); await p.evaluate(() => hangTime.openBoard(2)); assert.deepEqual(await now(), was, 'opened again');
   await p.context().close();
 }
 
