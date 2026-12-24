@@ -811,14 +811,19 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 {
   const all = ['wrench', 'saw', 'tape', 'magnet', 'gun', 'funnel', 'elbow', 'hammer'], p = await visit({ at: 18, got: { 1: 7, 15: 7, 17: 7 }, met: Object.fromEntries(all.map(k => [k, 1])) }, { before: byHand, deviceScaleFactor: 1 });
   const wide = () => p.evaluate(() => { const b = hangTime.state.board; b.can = { x: b.can.x > 6 ? 2 : 10, y: 16.2 }; hangTime.hang(b.sol); }), miss = () => p.evaluate(() => { hangTime.press(); run(50); return document.getElementById('say').textContent + (document.getElementById('onward').hidden ? '' : ' [on]'); });
-  const said = async n => { const all = []; for (let i = 1; i <= n; i++) { const s = await miss(), more = s.replace(/^(On the bench, \d+ holes? \w+ of the can|(On the bench|Just wide)\. The chalk line is where it went|Off the can\. So close)\. ?/, ''); if (more) all.push(`${i}: ${more}`); } return all; };
-  const [five, eight, twelve] = ['5: Try a drop with nothing hung, to see what’s already there.', '8: The dashed button paints an outline where a tool goes.', '12: Or leave it for now. The next boards are open. [on]'];
+  const said = async n => { const all = []; for (let i = 1; i <= n; i++) { const s = await miss(), more = s.replace(/^(On the bench, \d+ holes? \w+ of the can|(On the bench|Just wide)(\. The chalk line is where it went)?|Off the can\. So close)\. ?/, ''); if (more) all.push(`${i}: ${more}`); } return all; };
+  const [five, eight, twelve] = ['5: Try a drop with nothing hung, to see what’s already there.', '8: The dashed button paints an outline where a tool goes.', '12: You can leave it for now: the next boards are open. [on]'];
   await wide(); assert.deepEqual(await said(14), [five, eight, twelve, '13: [on]', '14: [on]']); assert.equal(await p.locator('#hint.look').count(), 1);
   await p.tap('#onward'); assert.equal(await p.evaluate(() => hangTime.state.id), '19'); await p.evaluate(() => hangTime.openBoard(18)); assert.equal(await p.isVisible('#onward'), false);
   await p.tap('#hint'); await wide(); assert.deepEqual(await said(9), [], 'the outline is up'); await p.evaluate(() => { hangTime.openBoard(18); delete hangTime.state.save.lines[18]; }); await p.evaluate(() => hangTime.hang([])); assert.deepEqual(await said(8), [eight], 'nothing was hung');
   // What's open from here: one more board, none at all, or the last one.
   const last = async (n, got) => { await p.evaluate(([n, got]) => { hangTime.state.save.got = got; hangTime.openBoard(n); }, [n, got]); await wide(); return (await said(12)).filter(x => x.startsWith('12')); };
-  assert.deepEqual(await last(22, { 21: 7 }), [twelve]); assert.deepEqual(await last(23, { 21: 7 }), ['12: Or leave it for now. The next board is open. [on]']); assert.deepEqual(await last(24, { 21: 7 }), []); assert.deepEqual(await last(80, { 79: 7 }), []);
+  assert.deepEqual(await last(22, { 21: 7 }), [twelve]); assert.deepEqual(await last(23, { 21: 7 }), ['12: You can leave it for now: the next board is open. [on]']); assert.deepEqual(await last(24, { 21: 7 }), []); assert.deepEqual(await last(80, { 79: 7 }), []);
+  // The button it speaks of is there on the smallest phones too.
+  for (const [width, height] of [[320, 568], [844, 390]]) {
+    await p.setViewportSize({ width, height }); await p.evaluate(() => { hangTime.state.save.got = { 21: 7 }; hangTime.openBoard(22); const b = hangTime.state.board; b.fixed = []; b.can = { x: b.drop > 6 ? b.drop - 2 : b.drop + 2, y: 16.2 }; hangTime.hang([]); hangTime.state.save.lines[22] = 1; });
+    const all = []; for (let i = 0; i < 12; i++) all.push(await miss()); assert.deepEqual([all[0], all[11]], ['Just wide. The chalk line is where it went.', 'Just wide. You can leave it for now: the next boards are open. [on]'], `${width} by ${height}`);
+  }
   // Board 1 has instructions of its own.
   await p.evaluate(() => { hangTime.state.save.got = {}; hangTime.openBoard(1); }); for (let i = 0; i < 12; i++) assert.equal(await miss(), 'Drag the wrench up onto its outline, then tap Drop.');
   await p.context().close();
